@@ -121,7 +121,7 @@ test("CHECK 5 — reconciliation, history, old LPG isolation and UI contracts",a
   assert.equal(view.summary.byKind.reduce((n,k)=>n+k.sales,0),view.summary.sales);
   const history=await expect(orders,"multi-service/orders?plate=1234УБА",undefined,200);
   assert.equal(history.history[0].bookingNo,oldRow.bookingNo);
-  const legacyRows=(await pg.query("select booking_no from public.bookings where not coalesce((to_jsonb(public.bookings)->>'is_multi_service')::boolean,false)")).rows;
+  const legacyRows=(await pg.query("select booking_no from public.bookings where not coalesce((to_jsonb(bookings)->>'is_multi_service')::boolean,false)")).rows;
   assert.deepEqual(legacyRows.map(x=>x.booking_no),[oldRow.bookingNo]);
   assert.match(read("app/page.tsx"),/mixedLpgCount\(form.branch,form.date\)/);
   assert.match(read("app/page.tsx"),/MultiServiceOrdersPanel mode="dashboard"/);
