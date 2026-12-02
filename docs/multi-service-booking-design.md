@@ -1,6 +1,6 @@
 # Multi-service booking: implementation design (2026-12-02)
 
-Status: proposed design, not implemented or migrated. Keep the existing production LPG workflow intact.
+Status: additive SQL draft and standalone domain helpers implemented; not migrated or integrated with live booking routes. Keep the existing production LPG workflow intact.
 
 ## Audit
 - app/page.tsx: one productId, totalPrice, advance, vehicle and branch/date/time.
@@ -32,4 +32,9 @@ Existing 3-per-branch-day constraint is LPG-specific operationally; do not consu
 4. Preview deployment using isolated data; verify build and UI. Review owner decisions on branch capacity, catalog prices, intervals and roles before enabling new services in production.
 5. Review backup/recovery, apply additive migration, verify old and new data and deploy only tested code.
 
-Current feature branch contains a scoped mobile CSS fix and this design; the multi-service feature itself is not yet implemented.
+## Phase 1 implementation status
+- `db/drafts/multi-service-booking.sql`: review-only additive DDL for independent oil/EGR catalog and booking service lines, with RLS and explicit Data API revocations. Not registered in migration journal or applied to any database.
+- `app/multi-service-domain.mjs`: pure pricing and validation helpers, using trusted catalog rows and integer MNT. One line per service kind; inactive catalog rows are rejected; prices are snapshotted; oil/EGR details validated. 18 direct function-level cases passed in development; a Node test file is committed, but repository test suite/build not executed (isolated shell cannot resolve GitHub).
+- Historical audit: 112 rows across seven distinct product-name snapshots; all positive prices. Current catalog has six entries, so preserve legacy name/price and do not join to current price for backfill. No backfill yet. Existing DB booking-number and manufacture-year insert triggers and booking capacity/plate uniqueness were inspected read-only.
+- New service catalog rows default inactive until owner configures pricing. No changes to existing products, bookings, or their constraints. App DB role and migration compatibility need verification on isolated database. No deployment or merge.
+- Remaining: implement server integration and transaction/authorization tests, capacity rules, form, management UI, reports and data reconciliation. Keep feature unavailable until all are ready.
