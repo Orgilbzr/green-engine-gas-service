@@ -79,6 +79,7 @@ export async function GET(request:Request){
     const rows=await db.select().from(bookings).where(and(...filters)).orderBy(desc(bookings.bookingDate),desc(bookings.bookingTime),desc(bookings.id)).limit(200);
     const lines=rows.length?await db.select().from(bookingServices).where(inArray(bookingServices.bookingId,rows.map(b=>b.id))).orderBy(asc(bookingServices.id)):[];
     const capacity=await db.select().from(serviceBranchCapacity).orderBy(asc(serviceBranchCapacity.branch),asc(serviceBranchCapacity.serviceKind));
+    const history=q.get("plate")?await db.select({bookingNo:bookings.bookingNo,vehicle:bookings.vehicle,date:bookings.bookingDate,branch:bookings.branch,productName:bookings.productName,status:bookings.status}).from(bookings).where(and(eq(bookings.plate,plate(q.get("plate"))),sql`not ${marker}`)).orderBy(desc(bookings.bookingDate),desc(bookings.id)).limit(100):undefined;
     const mechanic=auth.user.role==="mechanic";
     const byKind=allKinds.map(kind=>{
       const activeIds=new Set(rows.filter(b=>!cancelled(b.status)).map(b=>b.id));
@@ -86,7 +87,7 @@ export async function GET(request:Request){
       return {kind,count:serviceLines.length,pending:serviceLines.filter(l=>l.workStatus!=="completed").length,...(!mechanic?{sales:serviceLines.reduce((n,l)=>n+l.priceSnapshot,0)}:{})};
     });
     const activeRows=rows.filter(b=>!cancelled(b.status));
-    return response({orders:rows.map(b=>orderForRole(b,lines.filter(l=>l.bookingId===b.id),mechanic)),capacity,summary:{count:activeRows.length,byKind,...(!mechanic?{sales:activeRows.reduce((n,b)=>n+b.totalPrice,0),collected:activeRows.reduce((n,b)=>n+b.advance+b.finalPaid,0),balance:activeRows.reduce((n,b)=>n+nextBalance(b),0)}:{})},limited:rows.length===200,role:auth.user.role});
+    return response({history,orders:rows.map(b=>orderForRole(b,lines.filter(l=>l.bookingId===b.id),mechanic)),capacity,summary:{count:activeRows.length,byKind,...(!mechanic?{sales:activeRows.reduce((n,b)=>n+b.totalPrice,0),collected:activeRows.reduce((n,b)=>n+b.advance+b.finalPaid,0),balance:activeRows.reduce((n,b)=>n+nextBalance(b),0)}:{})},limited:rows.length===200,role:auth.user.role});
   }catch(error){return failure(error);}
 }
 export async function POST(request:Request){
