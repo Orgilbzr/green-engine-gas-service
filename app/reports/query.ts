@@ -11,7 +11,7 @@ export function buildReportQuery(filters: ReportFilters, page: number, exporting
   const conditions: SQL[] = [sql`b.booking_date >= ${filters.from}`, sql`b.booking_date <= ${filters.to}`];
   if (filters.branch) conditions.push(sql`b.branch = ${filters.branch}`);
   if (filters.status) conditions.push(sql`b.report_status = ${filters.status}`);
-  if (filters.productId) conditions.push(sql`b.product_id = ${Number(filters.productId)}`);
+  if (filters.productId) conditions.push(sql`b.product_id = ${Number(filters.productId)} and not coalesce((to_jsonb(b)->>'is_multi_service')::boolean,false)`);
   if (filters.source) conditions.push(sql`b.source = ${filters.source}`);
   if (filters.paymentStatus === "advance") conditions.push(sql`b.advance > 0`);
   if (filters.paymentStatus === "remaining") conditions.push(sql`b.raw_remaining > 0`);
@@ -56,11 +56,12 @@ export function buildReportQuery(filters: ReportFilters, page: number, exporting
       select branch as label, count(*) as count, sum(sale) as sales, sum(advance) as advance, sum(remaining) as remaining
       from filtered group by branch order by branch
     ), product_summary as (
-      select product_id as "productId", product_display as label, count(*) as count, sum(sale) as sales
-      from filtered group by product_id, product_display order by product_display, product_id
+      select case when coalesce((to_jsonb(filtered)->>'is_multi_service')::boolean,false) then null else product_id end as "productId",
+        case when coalesce((to_jsonb(filtered)->>'is_multi_service')::boolean,false) then 'Шинэ үйлчилгээний захиалга' else product_display end as label, count(*) as count, sum(sale) as sales
+      from filtered group by 1, 2 order by 2, 1
     ), product_options as (
       select distinct on (product_id) product_id as id, product_display as name
-      from base where product_id is not null order by product_id, booking_date desc, base.id desc
+      from base where product_id is not null and not coalesce((to_jsonb(base)->>'is_multi_service')::boolean,false) order by product_id, booking_date desc, base.id desc
     )
     select jsonb_build_object(
       'rows', coalesce((select jsonb_agg(d) from details d), '[]'::jsonb),
