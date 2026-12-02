@@ -3,6 +3,7 @@
 import Image from "next/image";
 import NavigationDrawer from "./NavigationDrawer";
 import MultiServicePanel from "./MultiServicePanel";
+import MultiServiceOrdersPanel from "./MultiServiceOrdersPanel";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getSidebarCollapsed, getServerSidebarCollapsed, subscribeSidebarCollapsed, toggleSidebarCollapsed } from "./sidebar-state";
 import ServiceProcess, { ProcessBadge } from "./ServiceProcess";
@@ -979,6 +980,7 @@ export default function Home() {
                 />
               </div>
             </section>
+            <MultiServiceOrdersPanel mode="dashboard" branch={dashboardBranch} onChange={()=>void reload()} />
           </>
         )}
         {view === "new" && (
@@ -1262,7 +1264,9 @@ export default function Home() {
             </div>
           </section>
         )}
+        {view === "schedule" && <MultiServiceOrdersPanel mode="schedule" from={weekStart} to={addDays(weekStart,6)} onChange={()=>void reload()} />}
         {canEdit && <ReportsView active={view === "reports"} />}
+        {canEdit && view === "reports" && <MultiServiceOrdersPanel mode="reports" />}
         {view === "audit" && <AuditLogView />}
         {view === "users" && (
           <section className="users-layout">
@@ -1346,7 +1350,7 @@ export default function Home() {
             </div>
           </section>
         )}
-        {view === "users" && me?.role === "admin" && <MultiServicePanel mode="admin" />}
+        {view === "users" && me?.role === "admin" && <><MultiServicePanel mode="admin" /><MultiServiceOrdersPanel mode="admin" /></>}
         {view === "users" && (
           <section className="product-admin">
             <form className="panel product-form" onSubmit={saveProduct}>
