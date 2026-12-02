@@ -7,7 +7,7 @@ type Order={id:number;bookingNo:string;customer:string;phone:string;plate:string
 type Capacity={id:number;branch:string;serviceKind:"oil"|"egr";dailyLimit:number};
 type Summary={count:number;sales?:number;collected?:number;balance?:number;byKind:{kind:ServiceKind;count:number;pending:number;sales?:number}[]};
 type History={bookingNo:string;vehicle:string;date:string;branch:string;productName:string;status:string};
-type Data={orders:Order[];capacity:Capacity[];summary:Summary;limited:boolean;role:"admin"|"operator"|"mechanic";history?:History[]};
+type Data={orders:Order[];capacity:Capacity[];summary:Summary;limited:boolean;page:number;pageCount:number;totalRows:number;role:"admin"|"operator"|"mechanic";history?:History[]};
 const branches=["16-ын салбар","Нарны замын салбар","3-р салбар"];
 const labels:Record<ServiceKind,string>={lpg:"LPG",oil:"Тос, масло солих",egr:"EGR цэвэрлэгээ"};
 const stages:Record<ServiceKind,[string,string][]>={
@@ -74,6 +74,7 @@ export default function MultiServiceOrdersPanel({mode,branch="",from="",to="",on
   const [plate,setPlate]=useState("");
   const [search,setSearch]=useState("");
   const [filterKind,setFilterKind]=useState<""|ServiceKind>("");
+  const [page,setPage]=useState(1);
   const [reportFrom,setReportFrom]=useState(today().slice(0,7)+"-01");
   const [reportTo,setReportTo]=useState(today());
   const [reportBranch,setReportBranch]=useState("");
@@ -84,6 +85,8 @@ export default function MultiServiceOrdersPanel({mode,branch="",from="",to="",on
   if(mode==="reports"){query.set("from",reportFrom);query.set("to",reportTo);if(reportBranch)query.set("branch",reportBranch);}
   else {if(branch)query.set("branch",branch);if(from)query.set("from",from);if(to)query.set("to",to);}
   if(search&&mode==="dashboard")query.set("plate",search);
+  if(mode!=="reports"&&mode!=="admin"&&filterKind)query.set("kind",filterKind);
+  query.set("page",String(page));
   const url="/api/multi-service/orders?"+query.toString();
   async function reload(signal?:AbortSignal){
     const r=await fetch(url,{cache:"no-store",signal});
@@ -127,18 +130,20 @@ export default function MultiServiceOrdersPanel({mode,branch="",from="",to="",on
       <label>Өдрийн орон тоо (одоогийн: {cap?.dailyLimit??"тохируулаагүй"})<input required type="number" min="0" max="100" step="1" value={limit} onChange={e=>setLimit(e.target.value)}/></label><button className="primary" disabled={busy}>Хадгалах</button></form>}
       {branches.map(b=><div className="multi-service-row" key={b}><b>{b}</b>{(["oil","egr"] as const).map(k=><span key={k}>{labels[k]}: {data.capacity.find(x=>x.branch===b&&x.serviceKind===k)?.dailyLimit??"Хаалттай"}</span>)}</div>)}
     </>:<>
-      {mode==="dashboard"&&<form className="fields two" onSubmit={e=>{e.preventDefault();setSearch(plate.trim().toUpperCase().replace(/\s+/g,""));}}><label>Автомашины үйлчилгээний түүх<input placeholder="Улсын дугаар" maxLength={20} value={plate} onChange={e=>setPlate(e.target.value)}/></label><div className="form-actions"><button className="soft" type="button" onClick={()=>{setPlate("");setSearch("");}}>Цэвэрлэх</button><button className="primary">Хайх</button></div></form>}
+      {mode==="dashboard"&&<form className="fields two" onSubmit={e=>{e.preventDefault();setPage(1);setSearch(plate.trim().toUpperCase().replace(/\s+/g,""));}}><label>Автомашины үйлчилгээний түүх<input placeholder="Улсын дугаар" maxLength={20} value={plate} onChange={e=>setPlate(e.target.value)}/></label><div className="form-actions"><button className="soft" type="button" onClick={()=>{setPage(1);setPlate("");setSearch("");}}>Цэвэрлэх</button><button className="primary">Хайх</button></div></form>}
       {mode==="reports"&&<div className="fields three"><label>Эхлэх өдөр<input type="date" value={reportFrom} onChange={e=>setReportFrom(e.target.value)}/></label><label>Дуусах өдөр<input type="date" value={reportTo} onChange={e=>setReportTo(e.target.value)}/></label><label>Салбар<select value={reportBranch} onChange={e=>setReportBranch(e.target.value)}><option value="">Бүгд</option>{branches.map(b=><option key={b}>{b}</option>)}</select></label></div>}
       <div className="multi-service-kpis">{data.summary.byKind.map(k=><div className="stat" key={k.kind}><p>{labels[k.kind]}</p><strong>{k.count}</strong><small>Ажил дутуу: {k.pending}</small>{k.sales!==undefined&&<small>Борлуулалт: {fmt(k.sales)}</small>}</div>)}</div>
       {data.summary.sales!==undefined&&<p>Нийт {data.summary.count} захиалга · Борлуулалт {fmt(data.summary.sales)} · Төлсөн {fmt(data.summary.collected??0)} · Авлага {fmt(data.summary.balance??0)}</p>}
-      {data.limited&&<p className="form-hint">Сүүлийн 200 захиалга харагдаж байна; дэлгэрэнгүй CSV авах бол хугацааг нарийсгана уу.</p>}
-      {mode!=="reports"&&<><label>Үйлчилгээ<select value={filterKind} onChange={e=>setFilterKind(e.target.value as ""|ServiceKind)}><option value="">Бүгд</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
+      {mode==="reports"&&<p className="form-hint">Шинэ үйлчилгээний дүн нь дээрх захиалгын нэгдсэн тайланд багтсан. Дахин нэмж тооцохгүй.</p>}
+      {mode!=="reports"&&data.limited&&<div className="form-actions"><button type="button" className="soft" disabled={page<=1||busy} onClick={()=>setPage(p=>p-1)}>Өмнөх</button><span>{data.page} / {data.pageCount} · {data.totalRows} захиалга</span><button type="button" className="soft" disabled={page>=data.pageCount||busy} onClick={()=>setPage(p=>p+1)}>Дараах</button></div>}
+      {mode!=="reports"&&<><label>Үйлчилгээ<select value={filterKind} onChange={e=>{setPage(1);setFilterKind(e.target.value as ""|ServiceKind);}}><option value="">Бүгд</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       {visible.length?visible.map(o=><OrderCard key={o.id} order={o} canEdit={canEdit} busy={busy} run={run}/>):<p className="empty">Захиалга байхгүй.</p>}
       {search&&data.history&&<div className="fields"><b>Өмнөх LPG үйлчилгээний түүх</b>{data.history.length?data.history.map(h=><div key={h.bookingNo} className="multi-service-row"><span>{h.date} · {h.vehicle} · {h.productName}</span><span>{h.branch} · {h.status}</span></div>):<p>Өмнөх бүртгэл байхгүй.</p>}</div>}</>}
-      {mode==="reports"&&canEdit&&<button className="soft" onClick={()=>{
-        const escape=(value:unknown)=>{let str=String(value??"");if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replaceAll('"','""')+'"';};
-        const rows=[["Захиалга","Өдөр","Салбар","Үйлчилгээ","Нэр","Үйлчилгээний үнэ","Төлөв"],...data.orders.flatMap(o=>o.lines.map(l=>[o.bookingNo,o.date,o.branch,labels[l.serviceKind],l.nameSnapshot,l.priceSnapshot??"",o.status]))];
-        const url=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(escape).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="service-sales.csv";a.click();URL.revokeObjectURL(url);
+      {mode==="reports"&&canEdit&&<button className="soft" disabled={busy} onClick={async()=>{
+        if(locked.current)return;locked.current=true;setBusy(true);setError("");
+        try{const r=await fetch(url+"&format=csv",{cache:"no-store"});if(!r.ok){const e=await r.json();throw Error(e.error||"CSV татаж чадсангүй.");}
+          const blobUrl=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=blobUrl;a.download="service-sales.csv";a.click();URL.revokeObjectURL(blobUrl);
+        }catch(e){setError(e instanceof Error?e.message:"CSV татаж чадсангүй.");}finally{locked.current=false;setBusy(false);}
       }}>Үйлчилгээний дэлгэрэнгүй CSV татах</button>}
     </>}
   </div></section>;
