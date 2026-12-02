@@ -122,3 +122,38 @@ export const bookingNotes = pgTable("booking_notes", {
   index("booking_notes_booking_idx").on(table.bookingId, table.createdAt, table.id),
   index("booking_notes_prebooking_idx").on(table.preBookingId, table.createdAt, table.id),
 ]);
+
+/** Phase 1 registry; legacy bookings remain the authoritative LPG snapshot. */
+export const vehicles = pgTable("vehicles", {
+  id: serial("id").primaryKey(),
+  plate: text("plate").notNull(),
+  model: text("model").notNull(),
+  manufactureYear: smallint("manufacture_year"),
+  vin: text("vin"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex("vehicles_plate_unique").on(table.plate),
+  uniqueIndex("vehicles_vin_unique").on(table.vin).where(sql`${table.vin} is not null`),
+  check("vehicles_plate_check", sql`${table.plate} = upper(regexp_replace(btrim(${table.plate}), '[[:space:]]+', '', 'g')) and length(${table.plate}) between 2 and 20`),
+  check("vehicles_model_check", sql`length(btrim(${table.model})) between 1 and 120`),
+  check("vehicles_year_check", sql`${table.manufactureYear} is null or ${table.manufactureYear} between 1900 and 2100`),
+  check("vehicles_vin_check", sql`${table.vin} is null or ${table.vin} ~ '^[A-HJ-NPR-Z0-9]{17}$'`),
+]);
+export const vehicleBookingLinks = pgTable("vehicle_booking_links", {
+  bookingId: integer("booking_id").primaryKey().references(() => bookings.id, { onDelete: "cascade" }),
+  vehicleId: integer("vehicle_id").notNull().references(() => vehicles.id, { onDelete: "restrict" }),
+  linkedAt: timestamp("linked_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index("vehicle_booking_links_vehicle_idx").on(table.vehicleId)]);
+export const serviceTypes = pgTable("service_types", {
+  code: text("code").primaryKey(),
+  name: text("name").notNull(),
+  active: boolean("active").notNull().default(false),
+  defaultDurationMinutes: integer("default_duration_minutes"),
+  defaultPrice: integer("default_price"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  check("service_types_code_check", sql`${table.code} ~ '^[a-z][a-z0-9_]{1,39}$'`),
+  check("service_types_name_check", sql`length(btrim(${table.name})) between 1 and 120`),
+  check("service_types_duration_check", sql`${table.defaultDurationMinutes} is null or ${table.defaultDurationMinutes} > 0`),
+  check("service_types_price_check", sql`${table.defaultPrice} is null or ${table.defaultPrice} >= 0`),
+]);
