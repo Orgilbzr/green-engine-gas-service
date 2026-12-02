@@ -28,6 +28,7 @@ export const bookingServices = pgTable("booking_services", {
   priceSnapshot: integer("price_snapshot").notNull(),
   workStatus: text("work_status").$type<"pending"|"in_progress"|"completed"|"cancelled">().notNull().default("pending"),
   details: jsonb("details").$type<Record<string,unknown>>().notNull().default({}),
+  workSteps: jsonb("work_steps").$type<Record<string,{at:string;by:{id:number|null;name:string;role:string}}>>().notNull().default({}),
   completedAt: timestamp("completed_at",{withTimezone:true}),
   completedBy: jsonb("completed_by").$type<{id:number|null;name:string;role:string}>(),
   createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
@@ -44,4 +45,16 @@ export const bookingServices = pgTable("booking_services", {
   check("booking_services_actor_check",sql`${t.completedBy} is null or jsonb_typeof(${t.completedBy}) = 'object'`),
   check("booking_services_catalog_check",sql`(${t.serviceKind} = 'lpg' and ${t.catalogId} is null) or (${t.serviceKind} in ('oil','egr') and ${t.catalogId} is not null and ${t.legacyProductId} is null)`),
   check("booking_services_completion_check",sql`(${t.workStatus} = 'completed' and ${t.completedAt} is not null and ${t.completedBy} is not null) or (${t.workStatus} <> 'completed' and ${t.completedAt} is null and ${t.completedBy} is null)`),
+]);
+
+export const serviceBranchCapacity = pgTable("service_branch_capacity", {
+  id: serial("id").primaryKey(),
+  branch: text("branch").notNull(),
+  serviceKind: text("service_kind").$type<"oil"|"egr">().notNull(),
+  dailyLimit: integer("daily_limit").notNull(),
+},t=>[
+  unique().on(t.branch,t.serviceKind),
+  check("service_branch_capacity_branch_check",sql`${t.branch} in ('16-ын салбар','Нарны замын салбар','3-р салбар')`),
+  check("service_branch_capacity_kind_check",sql`${t.serviceKind} in ('oil','egr')`),
+  check("service_branch_capacity_limit_check",sql`${t.dailyLimit} between 0 and 100`),
 ]);
