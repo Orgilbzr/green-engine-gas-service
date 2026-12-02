@@ -40,8 +40,8 @@ create index booking_services_catalog_idx on public.booking_services(catalog_id)
 -- Access is through existing authenticated Next.js server endpoints, not Data API.
 alter table public.service_catalog enable row level security;
 alter table public.booking_services enable row level security;
-revoke all on public.service_catalog, public.booking_services from public, anon, authenticated;
-revoke all on sequence public.service_catalog_id_seq, public.booking_services_id_seq from public, anon, authenticated;
+revoke all on public.service_catalog, public.booking_services from public, anon, authenticated, service_role;
+revoke all on sequence public.service_catalog_id_seq, public.booking_services_id_seq from public, anon, authenticated, service_role;
 
 -- Intentionally no historical backfill or changes to existing tables/triggers.
 -- Existing LPG records remain authoritative until compatibility and reconciliation
