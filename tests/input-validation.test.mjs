@@ -5,9 +5,9 @@ import test from 'node:test';
 import ts from 'typescript';
 const require=createRequire(import.meta.url), root=new URL('../',import.meta.url);
 let queries=0, inserted, updated;
-const current={id:1,branch:'16-ын салбар',bookingDate:'2026-09-01',bookingTime:'09:00',status:'Хүлээгдэж буй',capacitySlot:1,manufactureYear:null};
+const current={id:1,branch:'16-ын салбар',bookingDate:'2026-09-01',bookingTime:'09:00',status:'Хүлээгдэж буй',capacitySlot:1,manufactureYear:null,totalPrice:5000000,advance:0,finalPaid:0};
 const product={id:1,name:'test',price:5000000,active:true};
-const db={select:()=>({from:()=>({where:()=>({limit:async()=>[selectedProduct?product:current]})})}),insert:()=>({values:values=>{inserted=values;return {returning:async()=>[{id:2,...values}]};}}),update:()=>({set:values=>{updated=values;return {where:()=>({returning:async()=>[{...current,...values}]})};}})};
+const db={select:()=>({from:()=>({where:()=>({limit:()=>Object.assign(Promise.resolve([selectedProduct?product:current]),{for:async()=>[selectedProduct?product:current]})})})}),insert:()=>({values:values=>{inserted=values;return {returning:async()=>[{id:2,...values}]};}}),update:()=>({set:values=>{updated=values;return {where:()=>({returning:async()=>[{...current,...values}]})};}})};
 let selectedProduct=false;
 const modules=new Map();
 function load(file){
