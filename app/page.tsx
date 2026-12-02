@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import NavigationDrawer from "./NavigationDrawer";
+import MultiServicePanel from "./MultiServicePanel";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getSidebarCollapsed, getServerSidebarCollapsed, subscribeSidebarCollapsed, toggleSidebarCollapsed } from "./sidebar-state";
 import ServiceProcess, { ProcessBadge } from "./ServiceProcess";
@@ -977,6 +978,7 @@ export default function Home() {
             </section>
           </>
         )}
+        {view === "new" && canEdit && !pendingPreorderId && <MultiServicePanel mode="quote" />}
         {view === "new" && (
           <section className="form-layout">
             <form className="booking-form" onSubmit={submit}>
@@ -1340,6 +1342,7 @@ export default function Home() {
             </div>
           </section>
         )}
+        {view === "users" && me?.role === "admin" && <MultiServicePanel mode="admin" />}
         {view === "users" && (
           <section className="product-admin">
             <form className="panel product-form" onSubmit={saveProduct}>
