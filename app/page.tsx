@@ -196,6 +196,8 @@ export default function Home() {
   const [returnError, setReturnError] = useState("");
   const returnRequestRef = useRef(false);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [mixedLpgCapacity,setMixedLpgCapacity]=useState<{branch:string;date:string;count:number}[]>([]);
+  const mixedLpgCount=(branch:string,date:string)=>mixedLpgCapacity.find(x=>x.branch===branch&&x.date===date)?.count??0;
   const [dashboardSummary, setDashboardSummary] = useState<DashboardSummary | null>(null);
   const [summaryStatus, setSummaryStatus] = useState<OptionalLoadStatus>("idle");
   const summaryRequestRef = useRef<ResourceRequest | null>(null);
@@ -258,8 +260,9 @@ export default function Home() {
   const [duplicateCheck, setDuplicateCheck] = useState<DuplicateResult | null>(null);
   const [preorderDuplicateCheck, setPreorderDuplicateCheck] = useState<DuplicateResult | null>(null);
   const loadBookings = async (signal: AbortSignal) => {
-    const bookingData = await fetchWithTimeout("/api/bookings", signal) as { bookings?: Booking[] };
+    const bookingData = await fetchWithTimeout("/api/bookings", signal) as { bookings?: Booking[];mixedLpgCapacity?:{branch:string;date:string;count:number}[] };
     setBookings(bookingData.bookings || []);
+    setMixedLpgCapacity(bookingData.mixedLpgCapacity||[]);
   };
   const loadDashboardSummary = async (parentSignal?: AbortSignal) => {
     if (parentSignal?.aborted) return;
@@ -521,7 +524,7 @@ export default function Home() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (submitting) return;
-    const selectedCount = bookings.filter((b) => b.branch === form.branch && b.date === form.date && isActiveBooking(b)).length;
+    const selectedCount = bookings.filter((b) => b.branch === form.branch && b.date === form.date && isActiveBooking(b)).length + mixedLpgCount(form.branch,form.date);
     if (selectedCount >= BOOKING_CAPACITY) {
       setNotice("Энэ салбарын тухайн өдрийн 3 захиалгын орон тоо дүүрсэн байна.");
       return;
@@ -1073,7 +1076,7 @@ export default function Home() {
                 </div>
                 <p className="form-hint">
                   {(() => {
-                    const count = bookings.filter((b) => b.branch === form.branch && b.date === form.date && isActiveBooking(b)).length;
+                    const count = bookings.filter((b) => b.branch === form.branch && b.date === form.date && isActiveBooking(b)).length + mixedLpgCount(form.branch,form.date);
                     return count >= BOOKING_CAPACITY ? "Энэ өдөр захиалга дүүрсэн байна." : `${BOOKING_CAPACITY - count} орон тоо үлдсэн`;
                   })()}
                 </p>
@@ -1230,11 +1233,12 @@ export default function Home() {
                     <h3>{dateLabel(date)}</h3>
                     {branches.map((branch) => {
                       const branchBookings = bookings.filter((x) => x.date === date && x.branch === branch && isActiveBooking(x));
+                      const occupied=branchBookings.length+mixedLpgCount(branch,date);
                       return <div key={branch}>
                         <div className="schedule-branch-head">
                           <b>{branch}</b>
-                          <span className={branchBookings.length === BOOKING_CAPACITY ? "busy-dot" : "free-dot"}>
-                            {branchBookings.length}/{BOOKING_CAPACITY}
+                          <span className={occupied >= BOOKING_CAPACITY ? "busy-dot" : "free-dot"}>
+                            {occupied}/{BOOKING_CAPACITY}
                           </span>
                         </div>
                         {branchBookings.map((b) => (
@@ -1245,9 +1249,9 @@ export default function Home() {
                             onAction={() => canEdit ? setEditing(b) : setProcessBooking(b)}
                           />
                         ))}
-                        {branchBookings.length < BOOKING_CAPACITY && (
+                        {occupied < BOOKING_CAPACITY && (
                           <button className="day-free" onClick={() => openNew(date, branch)}>
-                            <span>＋ Захиалга авах</span><small>{BOOKING_CAPACITY - branchBookings.length} орон тоо үлдсэн</small>
+                            <span>＋ Захиалга авах</span><small>{BOOKING_CAPACITY - occupied} орон тоо үлдсэн</small>
                           </button>
                         )}
                       </div>;
