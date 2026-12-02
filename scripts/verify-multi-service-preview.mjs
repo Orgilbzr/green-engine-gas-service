@@ -10,11 +10,13 @@ if(process.env.VERCEL_GIT_COMMIT_REF==="feature/multi-service-booking"||process.
   ];
   const isolatedEnv={...process.env};
   for(const key of Object.keys(isolatedEnv))if(/DATABASE_URL|SUPABASE|ADMIN_PASSWORD|AUTH_SECRET|VERCEL_TOKEN/i.test(key))delete isolatedEnv[key];
+  const failed=[];
   for(const [label,files] of groups){
     console.log("\n=== "+label+" ===");
     const result=spawnSync(process.execPath,["--test","--test-concurrency=1",...files],{stdio:"inherit",env:isolatedEnv});
-    if(result.error||result.status!==0){console.error("FAILED: "+label);process.exit(result.status||1);}
-    console.log("PASS: "+label);
+    if(result.error||result.status!==0){console.error("FAILED: "+label);failed.push(label);}
+    else console.log("PASS: "+label);
   }
+  if(failed.length){console.error("Verification gate failed: "+failed.join("; "));process.exit(1);}
   console.log("All five verification groups passed. Starting Next.js build.");
 }
