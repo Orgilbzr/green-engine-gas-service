@@ -122,11 +122,13 @@ try{
   });
   await check("3. Actual workflow, payment, reschedule and cancellation",async()=>{
     let card=await openCard(page,"9101УБА");
-    await post(page,"/api/multi-service/orders","step",()=>card.getByLabel("Тос, шүүр сольсон").check());
+    await post(page,"/api/multi-service/orders","step",()=>card.getByLabel("Тос, шүүр сольсон").click());
+    await card.getByLabel("Тос, шүүр сольсон").filter({visible:true}).waitFor();
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll(".multi-service-order")).some(c=>c.textContent.includes("9101УБА")&&Array.from(c.querySelectorAll("input[type=checkbox]")).some(i=>i.checked&&!i.disabled)));
     card=await openCard(page,"9101УБА");
-    await post(page,"/api/multi-service/orders","step",()=>card.getByLabel("Шалгаж хүлээлгэн өгсөн").check());
+    await post(page,"/api/multi-service/orders","step",()=>card.getByLabel("Шалгаж хүлээлгэн өгсөн").click());
     card=await openCard(page,"9101УБА");
-    assert.match(await card.innerText(),/Дууссан/);
+    await visible(card.getByText("Тос, масло солих · Дууссан",{exact:true}));
     card=await openCard(page,"9103УБА");
     await card.getByLabel("Төлбөр авах",{exact:true}).fill("100000");
     await post(page,"/api/multi-service/orders","payment",()=>button(card,"Төлбөр бүртгэх").click());
@@ -136,10 +138,10 @@ try{
     await button(card,"Хуваарь өөрчлөх").click();
     await card.getByLabel("Цаг",{exact:true}).fill("13:00");
     await post(page,"/api/multi-service/orders","reschedule",()=>button(card,"Хадгалах").click());
-    card=await openCard(page,"9102УБА");assert.match(await card.innerText(),/13:00/);
+    card=await openCard(page,"9102УБА");await visible(card.getByText(/13:00/));
     page.once("dialog",d=>d.accept());
     await post(page,"/api/multi-service/orders","cancel",()=>button(card,"Захиалга цуцлах").click());
-    card=await openCard(page,"9102УБА");assert.match(await card.innerText(),/Цуцлагдсан/);
+    card=await openCard(page,"9102УБА");await visible(card.getByText(/Цуцлагдсан/).first());
     await page.screenshot({path:out+"/workflow.png",fullPage:true});
   });
   await check("4. Reports CSV, schedule and vehicle history",async()=>{
