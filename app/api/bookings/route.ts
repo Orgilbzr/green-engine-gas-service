@@ -23,8 +23,8 @@ export async function GET(request?: Request) {
     const { branch, queue } = dashboardParams(request);
     if (queue === "advance-unpaid" && auth.user.role === "mechanic") return Response.json({ error: "Энэ үйлдлийг хийх эрхгүй байна." }, { status: 403 });
     const query = db.select().from(bookings)
-      .where(queue ? sql`${dashboardScope(branch)} and ${dashboardQueueCondition(queue)}`
-        : await operations0015Enabled() ? sql`returned_to_preorder_at is null` : undefined)
+      .where(sql`not coalesce((to_jsonb(${bookings})->>'is_multi_service')::boolean,false)
+        ${queue ? sql`and ${dashboardScope(branch)} and ${dashboardQueueCondition(queue)}` : await operations0015Enabled() ? sql`and returned_to_preorder_at is null` : sql``}`)
       .orderBy(desc(bookings.bookingDate), desc(bookings.bookingTime), desc(bookings.id));
     const rows = await (queue ? query : query.limit(500));
     const arrivedIds = rows.length ? await db.selectDistinct({ bookingId: serviceVisits.bookingId }).from(serviceVisits).where(inArray(serviceVisits.bookingId, rows.map(row => row.id))) : [];
