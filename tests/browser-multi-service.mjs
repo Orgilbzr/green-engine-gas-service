@@ -17,6 +17,7 @@ page.setDefaultTimeout(25000);
 page.on("pageerror",e=>errors.push(String(e)));
 const money=v=>new Intl.NumberFormat("mn-MN").format(v)+"₮";
 const button=(p,name)=>p.getByRole("button",{name,exact:true});
+const selectNamed=(p,name)=>p.locator("label").filter({hasText:new RegExp("^"+name)}).locator("select");
 const panel=(p,name)=>p.locator(".multi-service-panel").filter({has:p.getByRole("heading",{name,exact:true})});
 const dashboard=p=>panel(p,"Тос, EGR болон хосолсон захиалга");
 const form=p=>p.getByRole("region",{name:"Олон үйлчилгээний захиалга"});
@@ -41,7 +42,7 @@ async function post(p,endpoint,action,click,status=200){
 }
 async function check(name,fn){
   try{await fn();results.push({name,status:"PASS"});console.log("PASS:",name);}
-  catch(e){results.push({name,status:"FAIL",error:String(e)});console.error("FAIL:",name,String(e));await page.screenshot({path:out+"/failure.png",fullPage:true}).catch(()=>{});throw e;}
+  catch(e){results.push({name,status:"FAIL",error:String(e)});console.error("FAIL:",name,String(e));await page.screenshot({path:out+"/failure.png",fullPage:true}).catch(()=>{});await writeFile(out+"/failure-dom.html",await page.content()).catch(()=>{});throw e;}
 }
 let oilId,egrId,oilOrder,egrOrder,mixedOrder;
 async function newOrder(p,plate,selection,advance=0,time="09:00",status=201){
@@ -56,9 +57,9 @@ async function newOrder(p,plate,selection,advance=0,time="09:00",status=201){
   await f.getByLabel("Үйлдвэрлэсэн он *",{exact:true}).fill("2020");
   await f.getByLabel("Өдөр",{exact:true}).fill(date);
   await f.getByLabel("Цаг",{exact:true}).fill(time);
-  if(selection.includes("lpg"))await f.getByLabel("LPG суурилуулалт",{exact:true}).selectOption({label:"LPG fixture — "+money(5000000)});
+  if(selection.includes("lpg"))await selectNamed(f,"LPG суурилуулалт").selectOption({label:"LPG fixture — "+money(5000000)});
   if(selection.includes("oil")){
-    await f.getByLabel("Тос, масло солих",{exact:true}).selectOption(String(oilId));
+    await selectNamed(f,"Тос, масло солих").selectOption(String(oilId));
     await f.getByLabel("Гүйлт (км)",{exact:true}).fill("120000");
     await f.getByLabel("Тосны нэр",{exact:true}).fill("Fixture oil");
     await f.getByLabel("Зуурамтгай чанар",{exact:true}).fill("0W-20");
@@ -67,7 +68,7 @@ async function newOrder(p,plate,selection,advance=0,time="09:00",status=201){
     await f.getByLabel("Дараагийн солих гүйлт",{exact:true}).fill("125000");
   }
   if(selection.includes("egr")){
-    await f.getByLabel("EGR цэвэрлэгээ",{exact:true}).selectOption(String(egrId));
+    await selectNamed(f,"EGR цэвэрлэгээ").selectOption(String(egrId));
     await f.getByLabel("EGR клапан",{exact:true}).check();
   }
   await f.getByLabel("Урьдчилгаа",{exact:true}).fill(String(advance));
@@ -92,7 +93,7 @@ try{
     const cat=panel(page,"Үйлчилгээний каталог"),cap=panel(page,"Үйлчилгээний хүчин чадал");
     await visible(cat);await visible(cap);
     for(const [kind,name,price,duration] of [["oil","Oil fixture",150000,30],["egr","EGR fixture",200000,60]]){
-      await cat.getByLabel("Үйлчилгээний төрөл",{exact:true}).selectOption(kind);
+      await selectNamed(cat,"Үйлчилгээний төрөл").selectOption(kind);
       await cat.getByLabel("Үйлчилгээний нэр",{exact:true}).fill(name);
       await cat.getByLabel("Үнэ (₮)",{exact:true}).fill(String(price));
       await cat.getByLabel("Хугацаа (минут)",{exact:true}).fill(String(duration));
@@ -100,7 +101,7 @@ try{
       const data=await post(page,"/api/multi-service","save_catalog",()=>button(cat,"Нэмэх").click(),201);
       if(kind==="oil")oilId=data.service.id;else egrId=data.service.id;
       await visible(cat.getByText(name,{exact:true}));
-      await cap.getByLabel("Үйлчилгээ",{exact:true}).selectOption(kind);
+      await selectNamed(cap,"Үйлчилгээ").selectOption(kind);
       await cap.getByLabel(/Өдрийн орон тоо/).fill("2");
       await post(page,"/api/multi-service/orders","capacity",()=>button(cap,"Хадгалах").click());
       await visible(cap.getByLabel("Өдрийн орон тоо (одоогийн: 2)",{exact:true}));
