@@ -51,7 +51,7 @@ function OrderCard({order,canEdit,busy,run}:{order:Order;canEdit:boolean;busy:bo
         {stages[line.serviceKind].map(([step,name])=><label className="multi-service-check" key={step}><input type="checkbox" disabled={!canEdit||busy||inactive} checked={!!line.workSteps[step]} onChange={e=>void run({action:"step",id:order.id,kind:line.serviceKind,step,completed:e.target.checked})}/>{name}{line.workSteps[step]&&<small>{line.workSteps[step].by.name} · {new Date(line.workSteps[step].at).toLocaleString("mn-MN",{timeZone:"Asia/Ulaanbaatar"})}</small>}</label>)}
         {line.details.odometerKm!==undefined&&<small>Гүйлт: {String(line.details.odometerKm)} км</small>}
         {line.details.nextServiceKm!==undefined&&<small>Дараагийн тос солих: {String(line.details.nextServiceKm)} км</small>}
-        {line.details.nextServiceDate&&<small>Дараагийн огноо: {String(line.details.nextServiceDate)}</small>}
+        {typeof line.details.nextServiceDate==="string"&&line.details.nextServiceDate&&<small>Дараагийн огноо: {String(line.details.nextServiceDate)}</small>}
         {canEdit&&!inactive&&<button className="soft" type="button" disabled={busy} onClick={()=>setDetailKind(x=>x===line.serviceKind?null:line.serviceKind)}>Дэлгэрэнгүй мэдээлэл</button>}
         {detailKind===line.serviceKind&&!inactive&&canEdit&&<DetailsEditor key={line.id} line={line} busy={busy} onSave={details=>void run({action:"details",id:order.id,kind:line.serviceKind,details})}/>}
       </div>)}
@@ -118,7 +118,7 @@ export default function MultiServiceOrdersPanel({mode,branch="",from="",to="",on
   const canEdit=data.role!=="mechanic";
   const visible=data.orders.filter(o=>!filterKind||o.lines.some(l=>l.serviceKind===filterKind));
   const cap=data.capacity.find(x=>x.branch===capBranch&&x.serviceKind===capKind);
-  return <section className="panel multi-service-panel"><div className="panel-head"><div><h2>{mode==="admin"?"Үйлчилгээний хүчин чадал":mode==="reports"?"Үйлчилгээ тус бүрийн борлуулалт":mode==="schedule"?"Тос, EGR болон хосолсон ажлын хуваарь":"Тос, EGR болон хосолсон захиалга"}</h2><p>{mode==="reports"?"Үйлчилгээний орлого мөрөөр; төлбөр, авлага захиалгаар нэг удаа":"Шинэ үйлчилгээний тусдаа гүйцэтгэлийн хяналт"}</p></div><button className="soft" disabled={busy} onClick={()=>void reload().catch(e=>setError(e.message))}>Шинэчлэх</button></div>
+  return <section className="panel multi-service-panel"><div className="panel-head"><div><h2>{mode==="admin"?"Үйлчилгээний хүчин чадал":mode==="reports"?"Шинэ төрлийн захиалгын үйлчилгээ тус бүрийн борлуулалт":mode==="schedule"?"Тос, EGR болон хосолсон ажлын хуваарь":"Тос, EGR болон хосолсон захиалга"}</h2><p>{mode==="reports"?"Үйлчилгээний орлого мөрөөр; төлбөр, авлага захиалгаар нэг удаа":"Шинэ үйлчилгээний тусдаа гүйцэтгэлийн хяналт"}</p></div><button className="soft" disabled={busy} onClick={()=>void reload().catch(e=>setError(e.message))}>Шинэчлэх</button></div>
   <div className="multi-service-body">
     {error&&<p className="notice" role="alert">{error}</p>}
     {mode==="admin"?<>{data.role==="admin"&&<form className="fields two" onSubmit={async e=>{e.preventDefault();if(await run({action:"capacity",branch:capBranch,kind:capKind,dailyLimit:Number(limit)}))setLimit("");}}>
@@ -131,7 +131,7 @@ export default function MultiServiceOrdersPanel({mode,branch="",from="",to="",on
       {mode==="reports"&&<div className="fields three"><label>Эхлэх өдөр<input type="date" value={reportFrom} onChange={e=>setReportFrom(e.target.value)}/></label><label>Дуусах өдөр<input type="date" value={reportTo} onChange={e=>setReportTo(e.target.value)}/></label><label>Салбар<select value={reportBranch} onChange={e=>setReportBranch(e.target.value)}><option value="">Бүгд</option>{branches.map(b=><option key={b}>{b}</option>)}</select></label></div>}
       <div className="multi-service-kpis">{data.summary.byKind.map(k=><div className="stat" key={k.kind}><p>{labels[k.kind]}</p><strong>{k.count}</strong><small>Ажил дутуу: {k.pending}</small>{k.sales!==undefined&&<small>Борлуулалт: {fmt(k.sales)}</small>}</div>)}</div>
       {data.summary.sales!==undefined&&<p>Нийт {data.summary.count} захиалга · Борлуулалт {fmt(data.summary.sales)} · Төлсөн {fmt(data.summary.collected??0)} · Авлага {fmt(data.summary.balance??0)}</p>}
-      {data.limited&&<p className="form-hint">Сүүлийн 200 захиалгын мэдээлэл; тайлангийн хугацааг нарийсгана уу.</p>}
+      {data.limited&&<p className="form-hint">Сүүлийн 200 захиалга харагдаж байна; дэлгэрэнгүй CSV авах бол хугацааг нарийсгана уу.</p>}
       {mode!=="reports"&&<><label>Үйлчилгээ<select value={filterKind} onChange={e=>setFilterKind(e.target.value as ""|ServiceKind)}><option value="">Бүгд</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
       {visible.length?visible.map(o=><OrderCard key={o.id} order={o} canEdit={canEdit} busy={busy} run={run}/>):<p className="empty">Захиалга байхгүй.</p>}
       {search&&data.history&&<div className="fields"><b>Өмнөх LPG үйлчилгээний түүх</b>{data.history.length?data.history.map(h=><div key={h.bookingNo} className="multi-service-row"><span>{h.date} · {h.vehicle} · {h.productName}</span><span>{h.branch} · {h.status}</span></div>):<p>Өмнөх бүртгэл байхгүй.</p>}</div>}</>}
