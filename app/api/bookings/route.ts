@@ -29,9 +29,14 @@ export async function GET(request?: Request) {
     const rows = await (queue ? query : query.limit(500));
     const arrivedIds = rows.length ? await db.selectDistinct({ bookingId: serviceVisits.bookingId }).from(serviceVisits).where(inArray(serviceVisits.bookingId, rows.map(row => row.id))) : [];
     const arrived = new Set(arrivedIds.map(row => row.bookingId));
+    const mixedLpgCapacity = !queue && process.env.MULTI_SERVICE_ORDERS_ENABLED === "true"
+      ? await db.select({branch:bookings.branch,date:bookings.bookingDate,count:sql<number>`count(*)::integer`}).from(bookings)
+        .where(sql`coalesce((to_jsonb(${bookings})->>'is_multi_service')::boolean,false) and ${bookings.capacitySlot} is not null and ${bookings.status} not in ('Цуцлагдсан','cancelled')`)
+        .groupBy(bookings.branch,bookings.bookingDate)
+      : [];
     diagnostics.stage("db_query_complete");
     diagnostics.stage("response");
-    return Response.json({ bookings: (await withNoteSummaries(db, "bookings", rows)).map((row) => bookingForRole({ ...row, date: row.bookingDate, time: row.bookingTime, hasArrived: arrived.has(row.id) }, auth.user.role)) }, { headers: NO_STORE_HEADERS });
+    return Response.json({ mixedLpgCapacity, bookings: (await withNoteSummaries(db, "bookings", rows)).map((row) => bookingForRole({ ...row, date: row.bookingDate, time: row.bookingTime, hasArrived: arrived.has(row.id) }, auth.user.role)) }, { headers: NO_STORE_HEADERS });
   } catch (error) {
     const invalidInput = inputErrorResponse(error); if (invalidInput) return invalidInput;
     diagnostics.stage("response");
