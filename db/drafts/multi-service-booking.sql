@@ -52,7 +52,7 @@ create table public.service_branch_capacity (
 -- No capacity is seeded: an unconfigured branch/service is closed by default.
 -- Prevent older deployments from modifying a multi-service header by mistake.
 create function public.guard_multi_service_header() returns trigger
-language plpgsql security invoker set search_path = '' as $
+language plpgsql security invoker set search_path = '' as $guard$
 begin
   if old.is_multi_service then
     if current_setting('app.multi_service_write', true) is distinct from '1' then
@@ -72,7 +72,7 @@ begin
   if tg_op = 'DELETE' then return old; end if;
   return new;
 end;
-$;
+$guard$;
 revoke all on function public.guard_multi_service_header() from public, anon, authenticated, service_role;
 create trigger guard_multi_service_header before update or delete on public.bookings
 for each row execute function public.guard_multi_service_header();
