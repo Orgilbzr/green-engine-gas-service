@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import type { CatalogItem, ServiceKind, ServiceLine } from "./multi-service-domain.mjs";
 
 type Catalog = CatalogItem & {durationMinutes:number|null};
@@ -8,14 +8,21 @@ const labels:Record<ServiceKind,string>={lpg:"LPG суурилуулалт",oil:
 const kinds:ServiceKind[]=["lpg","oil","egr"];
 const fmt=(v:number)=>new Intl.NumberFormat("mn-MN").format(v)+"₮";
 const emptyCatalog=()=>({id:undefined as number|undefined,kind:"oil" as "oil"|"egr",name:"",price:"",durationMinutes:"",active:false});
-async function send(body:unknown){
-  const r=await fetch("/api/multi-service",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+async function send(body:unknown,endpoint="/api/multi-service"){
+  const r=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const data=await r.json();
-  if(!r.ok)throw new Error(data.error||"Хадгалах боломжгүй.");
+  if(!r.ok)throw Object.assign(new Error(data.error||"Хадгалах боломжгүй."),{requiresConfirmation:data.requiresConfirmation===true});
   return data;
 }
 
-export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
+type HeaderFields={customer:string;phone:string;plate:string;vehicle:string;manufactureYear:string;branch:string;date:string;time:string;receipt:string};
+const branches=["16-ын салбар","Нарны замын салбар","3-р салбар"];
+const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ulaanbaatar"}).format(new Date());
+const emptyHeader=():HeaderFields=>({customer:"",phone:"",plate:"",vehicle:"",manufactureYear:"",branch:branches[0],date:today(),time:"09:00",receipt:""});
+export default function MultiServicePanel({mode,legacy,initialBooking,onCreated}:{mode:"admin"|"quote";legacy?:ReactNode;initialBooking?:HeaderFields;onCreated?:(bookingNo:string)=>void}){
+  const [open,setOpen]=useState(false);
+  const [ordersEnabled,setOrdersEnabled]=useState(false);
+  const [header,setHeader]=useState<HeaderFields>(()=>initialBooking??emptyHeader());
   const [catalog,setCatalog]=useState<Catalog[]>([]);
   const [available,setAvailable]=useState<boolean|null>(null);
   const [error,setError]=useState("");
@@ -39,14 +46,15 @@ export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
     if(r.status===404){setAvailable(false);return;}
     if(!r.ok)throw new Error("Үйлчилгээний жагсаалт ачаалж чадсангүй.");
     const data=await r.json();
-    setCatalog(data.catalog??[]);setAvailable(true);
+    setCatalog(data.catalog??[]);setOrdersEnabled(data.ordersEnabled===true);setAvailable(true);
   }
   useEffect(()=>{
     const ctrl=new AbortController();
     reload(ctrl.signal).catch(e=>{if(!ctrl.signal.aborted){setError(e.message);}});
     return ()=>ctrl.abort();
   },[]);
-  if(available!==true)return null;
+  if(available!==true)return <>{legacy}</>;
+  if(mode==="quote"&&!open)return <><div className="multi-service-switch"><button type="button" className="soft" onClick={()=>{setHeader(initialBooking??emptyHeader());setOpen(true);}}>{ordersEnabled?"Тос, EGR болон хосолсон үйлчилгээ":"Олон үйлчилгээний үнийн санал (туршилт)"}</button></div>{legacy}</>;
   const chosen=kinds.flatMap(kind=>selected[kind]?[{kind,id:Number(selected[kind])}]:[]);
   const estimates=chosen.map(s=>catalog.find(p=>p.kind===s.kind&&p.id===s.id&&p.active));
   const total=estimates.reduce((n,p)=>n+(p?.price??0),0);
@@ -63,12 +71,20 @@ export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
       const km=odometer===""?undefined:Number(odometer);
       if(selected.oil)details.oil={odometerKm:km,oilName,oilGrade,liters:liters===""?undefined:Number(liters),filters,nextServiceKm:nextKm===""?undefined:Number(nextKm),nextServiceDate:nextDate||undefined};
       if(selected.egr)details.egr={odometerKm:km,components};
-      const value:Quote=await send({action:"quote",selection:chosen,advance:advanceValue,details});
-      setQuoteResult({key:quoteKey,value});
+      if(ordersEnabled){
+        const payload={action:"create",...header,selection:chosen,advance:advanceValue,details};
+        let data;
+        try{data=await send(payload,"/api/multi-service/orders");}
+        catch(err){if(!(err as {requiresConfirmation?:boolean}).requiresConfirmation||!window.confirm("Өөр идэвхтэй захиалга байна. Үргэлжлүүлэх үү?"))throw err;data=await send({...payload,duplicateOverride:true},"/api/multi-service/orders");}
+        setHeader(emptyHeader());setSelected({lpg:"",oil:"",egr:""});setAdvance("");setOpen(false);onCreated?.(data.order.bookingNo);
+      }else{
+        const value:Quote=await send({action:"quote",selection:chosen,advance:advanceValue,details});
+        setQuoteResult({key:quoteKey,value});
+      }
     }catch(e){setError(e instanceof Error?e.message:"Алдаа гарлаа.");}finally{setBusy(false);}
   }
-  return <section className="panel multi-service-panel" aria-label={mode==="admin"?"Үйлчилгээний каталог":"Олон үйлчилгээний үнийн санал"}>
-    <div className="panel-head"><div><h2>{mode==="admin"?"Үйлчилгээний каталог":"Олон үйлчилгээний үнийн санал"}</h2><p>{mode==="admin"?"Тос солих, EGR цэвэрлэгээний үнэ ба хугацаа":"Туршилтын горим — захиалга хадгалахгүй"}</p></div></div>
+  return <>{mode==="quote"&&<div className="multi-service-switch"><button type="button" className="soft" disabled={busy} onClick={()=>setOpen(false)}>← LPG үндсэн захиалга</button></div>}<section className="panel multi-service-panel" aria-label={mode==="admin"?"Үйлчилгээний каталог":ordersEnabled?"Олон үйлчилгээний захиалга":"Олон үйлчилгээний үнийн санал"}>
+    <div className="panel-head"><div><h2>{mode==="admin"?"Үйлчилгээний каталог":"Олон үйлчилгээний үнийн санал"}</h2><p>{mode==="admin"?"Тос солих, EGR цэвэрлэгээний үнэ ба хугацаа":ordersEnabled?"Нэг захиалга — нэг буюу хэд хэдэн үйлчилгээ":"Туршилтын горим — захиалга хадгалахгүй"}</p></div></div>
     <div className="multi-service-body">
     {error&&<p className="notice" role="alert">{error}</p>}
     {mode==="admin"?<>
@@ -82,6 +98,7 @@ export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
       </form>
       {catalog.filter(p=>p.kind!=="lpg").map(p=><div className="multi-service-row" key={p.id}><div><b>{p.name}</b><small>{labels[p.kind]} · {p.active?"Идэвхтэй":"Идэвхгүй"} · {p.durationMinutes??"—"} мин</small></div><strong>{fmt(p.price)}</strong><button className="soft" disabled={busy} onClick={()=>setEdit({id:p.id,kind:p.kind as "oil"|"egr",name:p.name,price:String(p.price),durationMinutes:p.durationMinutes===null?"":String(p.durationMinutes),active:p.active})}>Засах</button></div>)}
     </>:<form className="fields" onSubmit={calculate}>
+      {ordersEnabled&&<><div className="fields two"><h3>1. Харилцагчийн мэдээлэл</h3><span/><label>Овог, нэр *<input required maxLength={120} value={header.customer} onChange={e=>setHeader({...header,customer:e.target.value})}/></label><label>Утас *<input required type="tel" maxLength={40} value={header.phone} onChange={e=>setHeader({...header,phone:e.target.value})}/></label></div><div className="fields two"><h3>2. Автомашины мэдээлэл</h3><span/><label>Улсын дугаар *<input required maxLength={20} value={header.plate} onChange={e=>setHeader({...header,plate:e.target.value.toUpperCase()})}/></label><label>Марк, загвар *<input required maxLength={120} value={header.vehicle} onChange={e=>setHeader({...header,vehicle:e.target.value})}/></label><label>Үйлдвэрлэсэн он *<input required type="number" min="1950" max={new Date().getFullYear()+1} value={header.manufactureYear} onChange={e=>setHeader({...header,manufactureYear:e.target.value})}/></label></div><div className="fields two"><h3>3. Салбар ба хуваарь</h3><span/><label>Салбар<select value={header.branch} onChange={e=>setHeader({...header,branch:e.target.value})}>{branches.map(b=><option key={b}>{b}</option>)}</select></label><label>Өдөр<input required type="date" min={today()} value={header.date} onChange={e=>setHeader({...header,date:e.target.value})}/></label><label>Цаг<input required type="time" value={header.time} onChange={e=>setHeader({...header,time:e.target.value})}/></label></div><h3>4. Үйлчилгээ ба үнийн мэдээлэл</h3></>}
       {kinds.map(kind=><label key={kind}>{labels[kind]}<select disabled={busy} value={selected[kind]} onChange={e=>setSelected({...selected,[kind]:e.target.value})}><option value="">Сонгохгүй</option>{catalog.filter(p=>p.kind===kind&&p.active).map(p=><option key={p.id} value={p.id}>{p.name} — {fmt(p.price)}</option>)}</select></label>)}
       {(selected.oil||selected.egr)&&<label>Гүйлт (км)<input type="number" min="0" max="10000000" step="1" value={odometer} onChange={e=>setOdometer(e.target.value)}/></label>}
       {selected.oil&&<div className="fields two">
@@ -98,9 +115,10 @@ export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
         <label>Урьдчилгаа<input type="number" min="0" max={total} step="1" value={advance} onChange={e=>setAdvance(e.target.value)}/></label>
         <label>Үлдэгдэл<input readOnly value={fmt(Math.max(0,total-advanceValue))}/></label>
       </div>
-      <button className="primary" disabled={busy||!chosen.length||estimates.some(p=>!p)||advanceValue<0||advanceValue>total}>Серверийн үнээр шалгах</button>
+      {ordersEnabled&&<label>Нэмэлт мэдээлэл<input maxLength={200} value={header.receipt} onChange={e=>setHeader({...header,receipt:e.target.value})}/></label>}
+      <button className="primary" disabled={busy||!chosen.length||(ordersEnabled&&!selected.oil&&!selected.egr)||estimates.some(p=>!p)||advanceValue<0||advanceValue>total}>{busy?"Боловсруулж байна...":ordersEnabled?"Захиалга баталгаажуулах":"Серверийн үнээр шалгах"}</button>
       {quote&&<div className="form-hint" role="status">Баталгаажсан үнэ: {fmt(quote.totalPrice)} · Үлдэгдэл: {fmt(quote.balance)}. Захиалга үүсгээгүй.</div>}
     </form>}
     </div>
-  </section>;
+  </section></>;
 }
