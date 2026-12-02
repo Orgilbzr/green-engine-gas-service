@@ -31,7 +31,9 @@ export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
   const [components,setComponents]=useState<string[]>([]);
   const [nextKm,setNextKm]=useState("");
   const [nextDate,setNextDate]=useState("");
-  const [quote,setQuote]=useState<Quote|null>(null);
+  const [quoteResult,setQuoteResult]=useState<{key:string;value:Quote}|null>(null);
+  const quoteKey=JSON.stringify({selected,advance,odometer,oilName,oilGrade,liters,filters,components,nextKm,nextDate});
+  const quote=quoteResult?.key===quoteKey?quoteResult.value:null;
   async function reload(signal?:AbortSignal){
     const r=await fetch("/api/multi-service",{cache:"no-store",signal});
     if(r.status===404){setAvailable(false);return;}
@@ -41,10 +43,9 @@ export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
   }
   useEffect(()=>{
     const ctrl=new AbortController();
-    reload(ctrl.signal).catch(e=>{if(!ctrl.signal.aborted){setAvailable(true);setError(e.message);}});
+    reload(ctrl.signal).catch(e=>{if(!ctrl.signal.aborted){setError(e.message);}});
     return ()=>ctrl.abort();
   },[]);
-  useEffect(()=>{setQuote(null);},[selected,advance,odometer,oilName,oilGrade,liters,filters,components,nextKm,nextDate]);
   if(available!==true)return null;
   const chosen=kinds.flatMap(kind=>selected[kind]?[{kind,id:Number(selected[kind])}]:[]);
   const estimates=chosen.map(s=>catalog.find(p=>p.kind===s.kind&&p.id===s.id&&p.active));
@@ -56,13 +57,14 @@ export default function MultiServicePanel({mode}:{mode:"admin"|"quote"}){
     catch(e){setError(e instanceof Error?e.message:"Алдаа гарлаа.");}finally{setBusy(false);}
   }
   async function calculate(e:FormEvent){
-    e.preventDefault();if(busy)return;setBusy(true);setError("");setQuote(null);
+    e.preventDefault();if(busy)return;setBusy(true);setError("");setQuoteResult(null);
     try{
       const details:Partial<Record<ServiceKind,Record<string,unknown>>>={};
       const km=odometer===""?undefined:Number(odometer);
       if(selected.oil)details.oil={odometerKm:km,oilName,oilGrade,liters:liters===""?undefined:Number(liters),filters,nextServiceKm:nextKm===""?undefined:Number(nextKm),nextServiceDate:nextDate||undefined};
       if(selected.egr)details.egr={odometerKm:km,components};
-      setQuote(await send({action:"quote",selection:chosen,advance:advanceValue,details}));
+      const value:Quote=await send({action:"quote",selection:chosen,advance:advanceValue,details});
+      setQuoteResult({key:quoteKey,value});
     }catch(e){setError(e instanceof Error?e.message:"Алдаа гарлаа.");}finally{setBusy(false);}
   }
   return <section className="panel multi-service-panel" aria-label={mode==="admin"?"Үйлчилгээний каталог":"Олон үйлчилгээний үнийн санал"}>
