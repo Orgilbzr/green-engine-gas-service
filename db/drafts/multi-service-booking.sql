@@ -2,6 +2,9 @@
 -- Must be tested on isolated PostgreSQL and coordinated with application release.
 begin;
 
+-- Marker is read through to_jsonb(bookings) by legacy-compatible code.
+alter table public.bookings add column is_multi_service boolean not null default false;
+
 create table public.service_catalog (
   id serial primary key,
   service_kind text not null check (service_kind in ('oil','egr')),
@@ -24,6 +27,7 @@ create table public.booking_services (
   price_snapshot integer not null check (price_snapshot > 0),
   work_status text not null default 'pending' check (work_status in ('pending','in_progress','completed','cancelled')),
   details jsonb not null default '{}'::jsonb check (jsonb_typeof(details) = 'object'),
+  work_steps jsonb not null default '{}'::jsonb check (jsonb_typeof(work_steps) = 'object'),
   completed_at timestamptz,
   completed_by jsonb check (completed_by is null or jsonb_typeof(completed_by) = 'object'),
   created_at timestamptz not null default now(),
@@ -37,13 +41,50 @@ create table public.booking_services (
 create index booking_services_kind_status_idx on public.booking_services(service_kind, work_status);
 create index booking_services_catalog_idx on public.booking_services(catalog_id);
 
+create table public.service_branch_capacity (
+  id serial primary key,
+  branch text not null check (branch in ('16-ын салбар','Нарны замын салбар','3-р салбар')),
+  service_kind text not null check (service_kind in ('oil','egr')),
+  daily_limit integer not null check (daily_limit between 0 and 100),
+  unique (branch, service_kind)
+);
+
+-- No capacity is seeded: an unconfigured branch/service is closed by default.
+-- Prevent older deployments from modifying a multi-service header by mistake.
+create function public.guard_multi_service_header() returns trigger
+language plpgsql security invoker set search_path = '' as $
+begin
+  if old.is_multi_service then
+    if current_setting('app.multi_service_write', true) is distinct from '1' then
+      raise exception 'Multi-service header requires its dedicated transaction' using errcode = '55000';
+    end if;
+    if tg_op = 'DELETE' then
+      raise exception 'Multi-service order history cannot be deleted' using errcode = '55000';
+    end if;
+    if not new.is_multi_service then
+      raise exception 'Multi-service marker cannot be removed' using errcode = '55000';
+    end if;
+  elsif tg_op = 'UPDATE' and new.is_multi_service then
+    if current_setting('app.multi_service_write', true) is distinct from '1' then
+      raise exception 'Multi-service marker requires its dedicated transaction' using errcode = '55000';
+    end if;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$;
+revoke all on function public.guard_multi_service_header() from public, anon, authenticated, service_role;
+create trigger guard_multi_service_header before update or delete on public.bookings
+for each row execute function public.guard_multi_service_header();
+
 -- Access is through existing authenticated Next.js server endpoints, not Data API.
 alter table public.service_catalog enable row level security;
 alter table public.booking_services enable row level security;
-revoke all on public.service_catalog, public.booking_services from public, anon, authenticated, service_role;
-revoke all on sequence public.service_catalog_id_seq, public.booking_services_id_seq from public, anon, authenticated, service_role;
+alter table public.service_branch_capacity enable row level security;
+revoke all on public.service_catalog, public.booking_services, public.service_branch_capacity from public, anon, authenticated, service_role;
+revoke all on sequence public.service_catalog_id_seq, public.booking_services_id_seq, public.service_branch_capacity_id_seq from public, anon, authenticated, service_role;
 
--- Intentionally no historical backfill or changes to existing tables/triggers.
+-- Intentionally no historical backfill. Existing rows have is_multi_service=false.
 -- Existing LPG records remain authoritative until compatibility and reconciliation
 -- have been implemented. Do not enable new booking routes until capacity and
 -- mixed-order payment/reporting logic is tested.
