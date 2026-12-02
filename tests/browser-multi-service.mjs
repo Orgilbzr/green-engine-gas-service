@@ -26,7 +26,7 @@ async function login(p,role){
   await p.getByLabel("Имэйл хаяг").fill(role+"@browser-test.invalid");
   await p.getByLabel("Password",{exact:true}).fill(password);
   const [resp]=await Promise.all([p.waitForResponse(r=>r.url().endsWith("/api/auth/login")&&r.request().method()==="POST"),button(p,"Нэвтрэх").click()]);
-  assert.equal(resp.status(),200,await resp.text());
+  assert.equal(resp.status(),200,"Login HTTP status");
   await p.waitForURL(base+"/");
   await visible(dashboard(p));
 }
