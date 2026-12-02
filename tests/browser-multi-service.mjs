@@ -45,6 +45,7 @@ async function check(name,fn){
 }
 let oilId,egrId,oilOrder,egrOrder,mixedOrder;
 async function newOrder(p,plate,selection,advance=0,time="09:00",status=201){
+  await nav(p,"Хяналтын самбар");
   await nav(p,"Шинэ захиалга");
   await button(p,"Тос, EGR болон хосолсон үйлчилгээ").click();
   const f=form(p);await visible(f);
@@ -144,7 +145,7 @@ try{
     await nav(page,"Тайлан");
     const report=panel(page,"Шинэ төрлийн захиалгын үйлчилгээ тус бүрийн борлуулалт");
     await visible(report);
-    await visible(report.getByText(new RegExp("Борлуулалт "+money(5500000).replace(/[.*+?^$()|[\]\\]/g,"\\$&"))));
+    await visible(report.getByText("Борлуулалт "+money(5500000),{exact:false}).last());
     const [download]=await Promise.all([page.waitForEvent("download"),button(report,"Үйлчилгээний дэлгэрэнгүй CSV татах").click()]);
     await download.saveAs(out+"/service-sales.csv");
     await page.screenshot({path:out+"/reports.png",fullPage:true});
