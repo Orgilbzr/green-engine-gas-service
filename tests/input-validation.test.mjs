@@ -7,7 +7,7 @@ const require=createRequire(import.meta.url), root=new URL('../',import.meta.url
 let queries=0, inserted, updated;
 const current={id:1,branch:'16-ын салбар',bookingDate:'2026-09-01',bookingTime:'09:00',status:'Хүлээгдэж буй',capacitySlot:1,manufactureYear:null,totalPrice:5000000,advance:0,finalPaid:0};
 const product={id:1,name:'test',price:5000000,active:true};
-const db={select:()=>({from:()=>({where:()=>({limit:()=>Object.assign(Promise.resolve([selectedProduct?product:current]),{for:async()=>[selectedProduct?product:current]})})})}),insert:()=>({values:values=>{inserted=values;return {returning:async()=>[{id:2,...values}]};}}),update:()=>({set:values=>{updated=values;return {where:()=>({returning:async()=>[{...current,...values}]})};}})};
+const db={select:()=>({from:()=>({where:()=>Object.assign(Promise.resolve([selectedProduct?product:current]),{limit:()=>Object.assign(Promise.resolve([selectedProduct?product:current]),{for:async()=>[selectedProduct?product:current]})})})}),insert:()=>({values:values=>{inserted=values;return {returning:async()=>[{id:2,...values}]};}}),update:()=>({set:values=>{updated=values;return {where:()=>({returning:async()=>[{...current,...values}]})};}})};
 let selectedProduct=false;
 const modules=new Map();
 function load(file){
@@ -15,7 +15,7 @@ function load(file){
  const exports={};const code=ts.transpileModule(readFileSync(url,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
  const loader=name=>{
   if(name.endsWith('/authz'))return {requireRole:async()=>({user:{id:1,email:'test@example.invalid',role:'admin'}})};
-  if(name.endsWith('/db'))return {getHealthyDb:async()=>{queries++;return db;},createRequestDiagnostics:()=>({stage(){}}),logSlowOperation(){},isDatabaseConnectionError:()=>false,safeErrorResponse:()=>Response.json({error:'safe'},{status:500})};
+  if(name.endsWith('/db'))return {getHealthyDb:async()=>{queries++;return db;},createRequestDiagnostics:()=>({stage(){}}),logSlowOperation(){},isDatabaseConnectionError:()=>false,safeErrorResponse:error=>Response.json({error:'safe',diagnostic:error.message},{status:500})};
   if(name.endsWith('/audit'))return {writeAuditLog:async()=>{},createChangeSet:()=>({})};
   if(name.endsWith('/booking-capacity'))return {withBookingCapacity:async(db,cb)=>cb(db),findAvailableCapacitySlot:async()=>1,bookingWithCapacitySlot:(values,slot)=>({...values,capacitySlot:slot})};
   if(name.endsWith('/booking-duplicates'))return {normalizePlate:v=>v.trim().toUpperCase().replace(/\s/g,''),checkBookingDuplicates:async()=>({}),duplicateResponse:()=>null};
@@ -52,7 +52,7 @@ test('all route IDs reject zero, negatives, decimals, exponent strings and overf
 });
 test('legacy NULL manufacture year can be edited without supplying a new year',async()=>{
  const response=await load('app/api/bookings/[id]/route.ts').PATCH(req({finalPaid:100},'PATCH'),ctx('1'));
- assert.equal(response.status,200);assert.equal((await response.json()).booking.manufactureYear,null);assert.equal(updated.manufactureYear,undefined);
+ const payload=await response.json();assert.equal(response.status,200,JSON.stringify(payload));assert.equal(payload.booking.manufactureYear,null);assert.equal(updated.manufactureYear,undefined);
 });
 test('money, year, enums, strings and object shape fail closed without coercing data',()=>{
  for(const value of [NaN,Infinity,-Infinity,-1,{},[],true,'','-1','1.5',' 5','0x10'])assert.throws(()=>v.money(value),v.InputError);
