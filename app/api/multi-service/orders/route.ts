@@ -56,11 +56,11 @@ async function lockOrder(tx:Tx,id:number){
 }
 function failure(error:unknown){
   const invalid=inputErrorResponse(error);if(invalid)return invalid;
-  if(error instanceof Conflict||error instanceof PaymentConflictError)return response({error:error.message},409);
   if(error instanceof Error&&domainErrors.has(error.message))return response({error:"Үйлчилгээ, үнэ болон дэлгэрэнгүй мэдээллээ шалгана уу.",code:error.message},400);
   if(error instanceof Error&&error.message===BOOKING_CAPACITY_ERROR)return response({error:error.message},409);
-  const duplicate=error as {duplicateStatus?:number;duplicateBody?:unknown};
+  const duplicate=(error??{}) as {duplicateStatus?:number;duplicateBody?:unknown};
   if(duplicate.duplicateStatus)return response(duplicate.duplicateBody,duplicate.duplicateStatus);
+  if(error instanceof Conflict||error instanceof PaymentConflictError)return response({error:error.message},409);
   const pg=getPostgresError(error);
   if(pg?.code==="23505")return response({error:"Давхардсан захиалга эсвэл орон тоо байна. Дахин шалгана уу."},409);
   return safeErrorResponse(error,"Үйлчилгээний захиалга боловсруулахад алдаа гарлаа.");
