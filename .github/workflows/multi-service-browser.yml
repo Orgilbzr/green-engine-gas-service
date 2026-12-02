@@ -25,7 +25,7 @@ jobs:
       UPSTASH_REDIS_REST_TOKEN: fixture-only
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b83c58a0d09c059cb3a9e2098f8
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -89,7 +89,7 @@ jobs:
               res.setHeader('Content-Type','application/json');
               res.end(JSON.stringify({result:command[0]==='EVAL'?[1,0]:1}));
             });
-          }).listen(3443,'127.0.0.1');
+          }).listen(3443);
           JS
           node /tmp/browser-rate-limit.mjs >/tmp/browser-rate-limit.log 2>&1 &
       - name: Launch real application
