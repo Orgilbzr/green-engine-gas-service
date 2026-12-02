@@ -8,7 +8,7 @@ export type DashboardQueue = typeof dashboardQueues[number];
 export function dashboardScope(branch: string) {
   return sql`status in (${sql.join(activeMainStatuses.map(status => sql`${status}`), sql`, `)})
     and returned_to_preorder_at is null
-    and not coalesce((to_jsonb(public.bookings)->>'is_multi_service')::boolean,false)
+    and not coalesce((to_jsonb(bookings)->>'is_multi_service')::boolean,false)
     ${branch ? sql`and branch = ${branch}` : sql``}`;
 }
 
