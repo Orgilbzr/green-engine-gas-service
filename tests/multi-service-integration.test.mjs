@@ -128,3 +128,37 @@ test("CHECK 5 — reconciliation, history, old LPG isolation and UI contracts",a
   assert.match(read("app/MultiServicePanel.tsx"),/disabled\|\|available!==true/);
   assert.match(read("app/globals.css"),/\.booking-form input\[type="date"\]/);
 });
+
+test("RELEASE — all 205 rows reconcile beyond the 200-row page and export without truncation",async()=>{
+  role="admin";
+  await pg.query(`with seeded as (
+    insert into bookings(customer,phone,plate,vehicle,manufacture_year,branch,booking_date,booking_time,product_name,total_price,advance,final_paid,status,is_multi_service)
+    select 'Synthetic report','99112233',lpad((3000+n)::text,4,'0')||'УБА','Toyota',2020,'16-ын салбар','2026-12-20','09:00','Oil fixture',150000,10000,20000,'Баталгаажсан',true
+    from generate_series(1,205) n returning id
+  ) insert into booking_services(booking_id,service_kind,catalog_id,name_snapshot,price_snapshot)
+    select id,'oil',$1,'Oil fixture',150000 from seeded`,[oilId]);
+  const query="multi-service/orders?from=2026-12-20&to=2026-12-20";
+  const first=await expect(orders,query,undefined,200);
+  const second=await expect(orders,query+"&page=2",undefined,200);
+  assert.equal(first.orders.length,200);assert.equal(second.orders.length,5);
+  assert.equal(first.pageCount,2);assert.equal(first.totalRows,205);
+  assert.equal(first.summary.sales,30750000);
+  assert.equal(first.summary.collected,6150000);
+  assert.equal(first.summary.balance,24600000);
+  assert.deepEqual(first.summary,second.summary);
+  assert.equal(new Set([...first.orders,...second.orders].map(r=>r.id)).size,205);
+  const csv=await orders.GET(request(query+"&format=csv"));
+  assert.equal(csv.status,200);assert.match(csv.headers.get("content-type"),/text\/csv/);
+  const content=await csv.text();assert.equal(content.split("\r\n").length,206);
+  role="mechanic";await expect(orders,query+"&format=csv",undefined,403);
+  role="admin";
+  const {buildReportQuery}=load("app/reports/query.ts");
+  const filters={from:"2026-12-10",to:"2026-12-13",branch:"",status:"",productId:"",paymentStatus:"",source:"",search:""};
+  const result=await database.execute(buildReportQuery(filters,1));
+  const report=(result.rows??result)[0].report;
+  assert.equal(report.totals.sales,10500000);
+  assert.equal(report.productSummary.find(p=>p.label==="Шинэ үйлчилгээний захиалга").sales,5500000);
+  assert.equal(report.productSummary.find(p=>p.productId===1).sales,5000000);
+  const filtered=await database.execute(buildReportQuery({...filters,productId:"1"},1));
+  assert.equal((filtered.rows??filtered)[0].report.totals.sales,5000000);
+});
