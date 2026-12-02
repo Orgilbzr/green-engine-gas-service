@@ -75,19 +75,46 @@ export async function GET(request:Request){
     if(q.get("from"))filters.push(sql`${bookings.bookingDate} >= ${validDate(q.get("from"))}`);
     if(q.get("to"))filters.push(sql`${bookings.bookingDate} <= ${validDate(q.get("to"))}`);
     if(q.get("plate"))filters.push(eq(bookings.plate,plate(q.get("plate"))));
-    const db=await getHealthyDb();
-    const rows=await db.select().from(bookings).where(and(...filters)).orderBy(desc(bookings.bookingDate),desc(bookings.bookingTime),desc(bookings.id)).limit(200);
-    const lines=rows.length?await db.select().from(bookingServices).where(inArray(bookingServices.bookingId,rows.map(b=>b.id))).orderBy(asc(bookingServices.id)):[];
-    const capacity=await db.select().from(serviceBranchCapacity).orderBy(asc(serviceBranchCapacity.branch),asc(serviceBranchCapacity.serviceKind));
-    const history=q.get("plate")?await db.select({bookingNo:bookings.bookingNo,vehicle:bookings.vehicle,date:bookings.bookingDate,branch:bookings.branch,productName:bookings.productName,status:bookings.status}).from(bookings).where(and(eq(bookings.plate,plate(q.get("plate"))),sql`not ${marker}`)).orderBy(desc(bookings.bookingDate),desc(bookings.id)).limit(100):undefined;
+    if(q.get("from")&&q.get("to")&&q.get("from")!>q.get("to")!)throw new InputError("Эхлэх огноо дуусах огнооноос хойш байна.");
+    const page=Number(q.get("page")??"1");
+    if(!Number.isSafeInteger(page)||page<1||page>10000)throw new InputError("Хуудасны дугаар буруу байна.");
+    const kind=q.get("kind");
+    if(kind){
+      const selectedKind=enumValue(kind,allKinds,"Үйлчилгээ");
+      filters.push(sql`exists (select 1 from booking_services s where s.booking_id=${bookings.id} and s.service_kind=${selectedKind})`);
+    }
     const mechanic=auth.user.role==="mechanic";
-    const byKind=allKinds.map(kind=>{
-      const activeIds=new Set(rows.filter(b=>!cancelled(b.status)).map(b=>b.id));
-      const serviceLines=lines.filter(l=>l.serviceKind===kind&&activeIds.has(l.bookingId));
-      return {kind,count:serviceLines.length,pending:serviceLines.filter(l=>l.workStatus!=="completed").length,...(!mechanic?{sales:serviceLines.reduce((n,l)=>n+l.priceSnapshot,0)}:{})};
-    });
-    const activeRows=rows.filter(b=>!cancelled(b.status));
-    return response({history,orders:rows.map(b=>orderForRole(b,lines.filter(l=>l.bookingId===b.id),mechanic)),capacity,summary:{count:activeRows.length,byKind,...(!mechanic?{sales:activeRows.reduce((n,b)=>n+b.totalPrice,0),collected:activeRows.reduce((n,b)=>n+b.advance+b.finalPaid,0),balance:activeRows.reduce((n,b)=>n+nextBalance(b),0)}:{})},limited:rows.length===200,role:auth.user.role});
+    const exporting=q.get("format")==="csv";
+    if(exporting&&mechanic)return response({error:"Хандах эрхгүй."},403);
+    const db=await getHealthyDb();
+    // All aggregates and details share a stable database snapshot.
+    return await db.transaction(async tx=>{
+      const where=and(...filters);
+      const eligible=and(where,active);
+      const [totalRows]=await tx.select({count:sql<number>`count(*)::integer`}).from(bookings).where(where);
+      const count=Number(totalRows.count);
+      if(exporting){
+        if(count>50000)return response({error:"50,000-аас олон захиалга байна. Огноогоо нарийсгана уу."},413);
+        const rows=await tx.select({bookingNo:bookings.bookingNo,date:bookings.bookingDate,branch:bookings.branch,kind:bookingServices.serviceKind,name:bookingServices.nameSnapshot,price:bookingServices.priceSnapshot,sale:sql<number>`case when ${active} then ${bookingServices.priceSnapshot} else 0 end`,status:bookings.status}).from(bookingServices).innerJoin(bookings,eq(bookingServices.bookingId,bookings.id)).where(where).orderBy(desc(bookings.bookingDate),desc(bookings.id),asc(bookingServices.id));
+        const names={lpg:"LPG",oil:"Тос, масло солих",egr:"EGR цэвэрлэгээ"};
+        const escape=(value:unknown)=>{let str=String(value??"");if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replaceAll('"','""')+'"';};
+        const records=[["Захиалга","Өдөр","Салбар","Үйлчилгээ","Нэр","Үйлчилгээний үнэ","Борлуулалт","Төлөв"],...rows.map(r=>[r.bookingNo,r.date,r.branch,names[r.kind],r.name,r.price,r.sale,r.status])];
+        return new Response("\ufeff"+records.map(r=>r.map(escape).join(",")).join("\r\n"),{headers:{"Cache-Control":"no-store","Content-Type":"text/csv;charset=utf-8","Content-Disposition":'attachment; filename="service-sales.csv"'}});
+      }
+      const rows=await tx.select().from(bookings).where(where).orderBy(desc(bookings.bookingDate),desc(bookings.bookingTime),desc(bookings.id)).limit(200).offset((page-1)*200);
+      const lines=rows.length?await tx.select().from(bookingServices).where(inArray(bookingServices.bookingId,rows.map(b=>b.id))).orderBy(asc(bookingServices.id)):[];
+      const capacity=await tx.select().from(serviceBranchCapacity).orderBy(asc(serviceBranchCapacity.branch),asc(serviceBranchCapacity.serviceKind));
+      const history=q.get("plate")?await tx.select({bookingNo:bookings.bookingNo,vehicle:bookings.vehicle,date:bookings.bookingDate,branch:bookings.branch,productName:bookings.productName,status:bookings.status}).from(bookings).where(and(eq(bookings.plate,plate(q.get("plate"))),sql`not ${marker}`)).orderBy(desc(bookings.bookingDate),desc(bookings.id)).limit(100):undefined;
+      const [headerSummary]=await tx.select({count:sql<number>`count(*)::integer`,sales:sql<string>`coalesce(sum(${bookings.totalPrice}::bigint),0)`,collected:sql<string>`coalesce(sum(${bookings.advance}::bigint+${bookings.finalPaid}::bigint),0)`,balance:sql<string>`coalesce(sum(greatest(0::bigint,${bookings.totalPrice}::bigint-${bookings.advance}::bigint-${bookings.finalPaid}::bigint)),0)`}).from(bookings).where(eligible);
+      const groups=await tx.select({kind:bookingServices.serviceKind,count:sql<number>`count(*)::integer`,pending:sql<number>`count(*) filter (where ${bookingServices.workStatus}<>'completed')::integer`,sales:sql<string>`coalesce(sum(${bookingServices.priceSnapshot}::bigint),0)`}).from(bookingServices).innerJoin(bookings,eq(bookingServices.bookingId,bookings.id)).where(eligible).groupBy(bookingServices.serviceKind);
+      const byKind=allKinds.map(kind=>{
+        const group=groups.find(g=>g.kind===kind);
+        return {kind,count:Number(group?.count??0),pending:Number(group?.pending??0),...(!mechanic?{sales:Number(group?.sales??0)}:{})};
+      });
+      const sales=Number(headerSummary.sales),collected=Number(headerSummary.collected),balance=Number(headerSummary.balance);
+      if(![sales,collected,balance,...groups.map(g=>Number(g.sales))].every(Number.isSafeInteger)||groups.reduce((n,g)=>n+Number(g.sales),0)!==sales)throw Error("SERVICE_REPORT_RECONCILIATION");
+      return response({history,orders:rows.map(b=>orderForRole(b,lines.filter(l=>l.bookingId===b.id),mechanic)),capacity,summary:{count:Number(headerSummary.count),byKind,...(!mechanic?{sales,collected,balance}:{})},page,pageCount:Math.max(1,Math.ceil(count/200)),totalRows:count,limited:count>200,role:auth.user.role});
+    },{isolationLevel:"repeatable read",accessMode:"read only"});
   }catch(error){return failure(error);}
 }
 export async function POST(request:Request){
