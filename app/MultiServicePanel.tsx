@@ -19,7 +19,7 @@ type HeaderFields={customer:string;phone:string;plate:string;vehicle:string;manu
 const branches=["16-ын салбар","Нарны замын салбар","3-р салбар"];
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ulaanbaatar"}).format(new Date());
 const emptyHeader=():HeaderFields=>({customer:"",phone:"",plate:"",vehicle:"",manufactureYear:"",branch:branches[0],date:today(),time:"09:00",receipt:""});
-export default function MultiServicePanel({mode,legacy,initialBooking,onCreated}:{mode:"admin"|"quote";legacy?:ReactNode;initialBooking?:HeaderFields;onCreated?:(bookingNo:string)=>void}){
+export default function MultiServicePanel({mode,legacy,initialBooking,onCreated,disabled=false}:{mode:"admin"|"quote";legacy?:ReactNode;initialBooking?:HeaderFields;onCreated?:(bookingNo:string)=>void;disabled?:boolean}){
   const [open,setOpen]=useState(false);
   const [ordersEnabled,setOrdersEnabled]=useState(false);
   const [header,setHeader]=useState<HeaderFields>(()=>initialBooking??emptyHeader());
@@ -49,11 +49,12 @@ export default function MultiServicePanel({mode,legacy,initialBooking,onCreated}
     setCatalog(data.catalog??[]);setOrdersEnabled(data.ordersEnabled===true);setAvailable(true);
   }
   useEffect(()=>{
+    if(disabled)return;
     const ctrl=new AbortController();
     reload(ctrl.signal).catch(e=>{if(!ctrl.signal.aborted){setError(e.message);}});
     return ()=>ctrl.abort();
-  },[]);
-  if(available!==true)return <>{legacy}</>;
+  },[disabled]);
+  if(disabled||available!==true)return <>{legacy}</>;
   if(mode==="quote"&&!open)return <><div className="multi-service-switch"><button type="button" className="soft" onClick={()=>{setHeader(initialBooking??emptyHeader());setOpen(true);}}>{ordersEnabled?"Тос, EGR болон хосолсон үйлчилгээ":"Олон үйлчилгээний үнийн санал (туршилт)"}</button></div>{legacy}</>;
   const chosen=kinds.flatMap(kind=>selected[kind]?[{kind,id:Number(selected[kind])}]:[]);
   const estimates=chosen.map(s=>catalog.find(p=>p.kind===s.kind&&p.id===s.id&&p.active));
