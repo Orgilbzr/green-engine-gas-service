@@ -978,8 +978,8 @@ export default function Home() {
             </section>
           </>
         )}
-        {view === "new" && canEdit && !pendingPreorderId && <MultiServicePanel mode="quote" />}
         {view === "new" && (
+          <MultiServicePanel key={pendingPreorderId ? `preorder-${pendingPreorderId}` : "new"} mode="quote" initialBooking={form} onCreated={bookingNo=>{setForm(emptyForm());setNotice(`${bookingNo} амжилттай бүртгэгдлээ.`);setView("dashboard");void reload();}} legacy={
           <section className="form-layout">
             <form className="booking-form" onSubmit={submit}>
               <Form n="1" title="Харилцагчийн мэдээлэл">
@@ -1204,7 +1204,7 @@ export default function Home() {
                 </div>
               </dl>
             </aside>
-          </section>
+          </section>} disabled={!!pendingPreorderId || !canEdit} />
         )}
         {view === "schedule" && (
           <section className="panel schedule-board">
