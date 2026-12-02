@@ -321,6 +321,20 @@ export default function Home() {
       return false;
     }
   };
+  // Multi-service mutations already refresh their own panel. Refresh the legacy
+  // capacity/list/summary without entering the global BootScreen and unmounting
+  // expanded order cards, form state or the pending payment idempotency key.
+  const refreshAfterServiceMutation = async () => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
+    try {
+      void loadDashboardSummary(controller.signal);
+      await loadBookings(controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) console.error("Service-related legacy refresh failed", error);
+    }
+  };
   const loadUsers = async () => {
     if (usersRequestRef.current || usersStatus === "loading" || usersStatus === "loaded") return;
     const controller = new AbortController();
@@ -980,7 +994,7 @@ export default function Home() {
                 />
               </div>
             </section>
-            <MultiServiceOrdersPanel mode="dashboard" branch={dashboardBranch} onChange={()=>void reload()} />
+            <MultiServiceOrdersPanel mode="dashboard" branch={dashboardBranch} onChange={()=>void refreshAfterServiceMutation()} />
           </>
         )}
         {view === "new" && (
@@ -1264,7 +1278,7 @@ export default function Home() {
             </div>
           </section>
         )}
-        {view === "schedule" && <MultiServiceOrdersPanel mode="schedule" from={weekStart} to={addDays(weekStart,6)} onChange={()=>void reload()} />}
+        {view === "schedule" && <MultiServiceOrdersPanel mode="schedule" from={weekStart} to={addDays(weekStart,6)} onChange={()=>void refreshAfterServiceMutation()} />}
         {canEdit && <ReportsView active={view === "reports"} />}
         {canEdit && view === "reports" && <MultiServiceOrdersPanel mode="reports" />}
         {view === "audit" && <AuditLogView />}
