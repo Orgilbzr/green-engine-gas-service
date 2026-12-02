@@ -1,0 +1,115 @@
+name: Multi-service browser acceptance
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'app/**'
+      - 'db/**'
+      - 'tests/browser-multi-service.mjs'
+      - '.github/workflows/multi-service-browser.yml'
+permissions:
+  contents: read
+jobs:
+  chromium:
+    if: github.head_ref == 'feature/multi-service-booking'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: postgres://browser_test:browser_test@localhost:5432/browser_test
+      BROWSER_FIXTURE_PASSWORD: Local-browser-fixture-only-2026
+      MULTI_SERVICE_CATALOG_ENABLED: 'true'
+      MULTI_SERVICE_ORDERS_ENABLED: 'true'
+      OPERATIONS_0015_ENABLED: 'true'
+      UPSTASH_REDIS_REST_URL: https://localhost:3443
+      UPSTASH_REDIS_REST_TOKEN: fixture-only
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b83c58a0d09c059cb3a9e2098f8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies and Chromium
+        run: |
+          npm ci
+          npm install --no-save --package-lock=false playwright@1.57.0
+          npx playwright install --with-deps chromium
+      - name: Prepare isolated PostgreSQL and local HTTPS rate-limit fixture
+        run: |
+          set -euo pipefail
+          sudo systemctl start postgresql
+          version=$(pg_lsclusters --no-header | head -1 | awk '{print $1}')
+          cluster=$(pg_lsclusters --no-header | head -1 | awk '{print $2}')
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout /tmp/browser-test.key -out /tmp/browser-test.crt -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1
+          chmod 644 /tmp/browser-test.crt
+          sudo install -o postgres -g postgres -m 600 /tmp/browser-test.key /etc/postgresql/$version/$cluster/browser-test.key
+          sudo install -o postgres -g postgres -m 644 /tmp/browser-test.crt /etc/postgresql/$version/$cluster/browser-test.crt
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "alter system set ssl = 'on'"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "alter system set ssl_cert_file = '/etc/postgresql/$version/$cluster/browser-test.crt'"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "alter system set ssl_key_file = '/etc/postgresql/$version/$cluster/browser-test.key'"
+          sudo pg_ctlcluster "$version" "$cluster" restart
+          sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE browser_test LOGIN PASSWORD 'browser_test';
+          CREATE DATABASE browser_test OWNER browser_test;
+          CREATE ROLE anon;
+          CREATE ROLE authenticated;
+          CREATE ROLE service_role;
+          SQL
+          export PGSSLMODE=require
+          for n in 0006_postgres_supabase 0007_preorder_schema 0008_three_booking_capacity 0009_capacity_slots 0010_booking_number_audit 0011_vehicle_year_duplicate_support 0012_require_manufacture_year_for_new_records 0013_service_process 0014_booking_notes 0015_note_soft_delete_and_booking_return; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "drizzle/$n.sql"
+          done
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/drafts/multi-service-booking.sql
+          node --input-type=module <<'JS'
+          import {pbkdf2Sync,randomBytes} from 'node:crypto';
+          import postgres from 'postgres';
+          import {readFileSync} from 'node:fs';
+          const db=postgres(process.env.DATABASE_URL,{ssl:{ca:readFileSync('/tmp/browser-test.crt','utf8'),rejectUnauthorized:true}});
+          const salt=randomBytes(16);
+          const hash=salt.toString('hex')+':'+pbkdf2Sync(process.env.BROWSER_FIXTURE_PASSWORD,salt,120000,32,'sha256').toString('hex');
+          for(const role of ['admin','operator','mechanic'])await db`insert into app_users(email,password_hash,role,active) values (${role+'@browser-test.invalid'},${hash},${role},true)`;
+          await db`insert into products(name,price,active) values ('LPG fixture',5000000,true)`;
+          await db`insert into bookings(customer,phone,plate,vehicle,manufacture_year,branch,booking_date,booking_time,product_id,product_name,total_price,advance,final_paid,status,capacity_slot) values ('Legacy fixture','99119999','9199УБА','Legacy fixture',2020,'16-ын салбар','2020-01-01','09:00',1,'LPG fixture',5000000,0,5000000,'Дууссан',1)`;
+          await db.end();
+          JS
+          {
+            echo 'DATABASE_SSL_CA<<FIXTURE_CERT'
+            cat /tmp/browser-test.crt
+            echo 'FIXTURE_CERT'
+            echo 'NODE_EXTRA_CA_CERTS=/tmp/browser-test.crt'
+          } >> "$GITHUB_ENV"
+          cat >/tmp/browser-rate-limit.mjs <<'JS'
+          import https from 'node:https';
+          import {readFileSync} from 'node:fs';
+          https.createServer({key:readFileSync('/tmp/browser-test.key'),cert:readFileSync('/tmp/browser-test.crt')},(req,res)=>{
+            let input='';req.on('data',chunk=>input+=chunk);req.on('end',()=>{
+              const command=JSON.parse(input);
+              res.setHeader('Content-Type','application/json');
+              res.end(JSON.stringify({result:command[0]==='EVAL'?[1,0]:1}));
+            });
+          }).listen(3443,'127.0.0.1');
+          JS
+          node /tmp/browser-rate-limit.mjs >/tmp/browser-rate-limit.log 2>&1 &
+      - name: Launch real application
+        run: |
+          npm run dev -- --hostname localhost --port 3000 > /tmp/multi-service-app.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:3000/login >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          tail -100 /tmp/multi-service-app.log
+          exit 1
+      - name: Browser end-to-end checks
+        run: node tests/browser-multi-service.mjs
+      - name: Print application diagnostics
+        if: always()
+        run: tail -120 /tmp/multi-service-app.log || true
+      - name: Preserve synthetic browser evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: multi-service-browser-evidence
+          path: browser-evidence/
+          if-no-files-found: ignore
