@@ -22,7 +22,7 @@ export async function GET() {
     const db=await getHealthyDb();
     const rows=await db.select().from(serviceCatalog).orderBy(asc(serviceCatalog.serviceKind),asc(serviceCatalog.name));
     const lpg=await db.select().from(products).orderBy(asc(products.name));
-    return reply({catalog:[
+    return reply({ordersEnabled:process.env.MULTI_SERVICE_ORDERS_ENABLED==="true",catalog:[
       ...lpg.filter(p=>p.active).map(p=>({id:p.id,kind:"lpg",name:p.name,price:p.price,active:p.active,durationMinutes:null})),
       ...rows.filter(p=>auth.user.role==="admin"||p.active).map(p=>({id:p.id,kind:p.serviceKind,name:p.name,price:p.price,active:p.active,durationMinutes:p.durationMinutes}))
     ]});
