@@ -346,7 +346,7 @@ button.operator-signout{background:transparent;border:0;font:inherit;text-align:
 /* Keep native iOS date/time controls inside the booking form grid. */
 @media (max-width: 720px) {
   .booking-form, .booking-form .section-body, .booking-form .fields, .booking-form .fields > label { min-width: 0; }
-  .booking-form .form-section { grid-template-columns: 34px minmax(0, 1fr); }
+  .booking-form .form-section { grid-template-columns: 30px minmax(0, 1fr); }
   .booking-form input[type="date"], .booking-form input[type="time"] { min-width: 0; max-width: 100%; width: 100%; box-sizing: border-box; }
   .booking-form input[type="date"]::-webkit-date-and-time-value, .booking-form input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 }
