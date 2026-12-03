@@ -107,6 +107,21 @@ try{
   });
   await check("2. Operator creates oil, EGR, mixed orders; discount and duplicate rejection",async()=>{
     await context.clearCookies();await login(page,"operator");
+    await nav(page,"Шинэ захиалга");
+    await button(page,"Тос, EGR болон хосолсон үйлчилгээ").click();
+    const lookupForm=form(page);
+    await lookupForm.getByLabel("Улсын дугаар *",{exact:true}).fill("9199 уба");
+    await visible(lookupForm.getByText(/Өмнөх бүртгэл олдлоо/));
+    assert.equal(await lookupForm.getByLabel("Овог, нэр *",{exact:true}).inputValue(),"Legacy fixture");
+    assert.equal(await lookupForm.getByLabel("Утас *",{exact:true}).inputValue(),"99119999");
+    assert.equal(await lookupForm.getByLabel("Марк, загвар *",{exact:true}).inputValue(),"Legacy fixture");
+    assert.equal(await lookupForm.getByLabel("Үйлдвэрлэсэн он *",{exact:true}).inputValue(),"2020");
+    await lookupForm.getByLabel("Овог, нэр *",{exact:true}).fill("Manual edit");
+    await lookupForm.getByLabel("Улсын дугаар *",{exact:true}).fill("9198УБА");
+    await visible(lookupForm.getByText(/Өмнөх бүртгэл олдсонгүй/));
+    assert.equal(await lookupForm.getByLabel("Овог, нэр *",{exact:true}).inputValue(),"Manual edit");
+    assert.equal(await lookupForm.getByLabel("Утас *",{exact:true}).inputValue(),"");
+    await nav(page,"Хяналтын самбар");
     oilOrder=await newOrder(page,"9101УБА",["oil"],0,"09:00");
     egrOrder=await newOrder(page,"9102УБА",["egr"],0,"10:00");
     mixedOrder=await newOrder(page,"9103УБА",["lpg","oil","egr"],500000,"11:00");
