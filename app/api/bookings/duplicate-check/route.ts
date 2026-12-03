@@ -1,8 +1,10 @@
-import { validDate, validTime, text, inputErrorResponse } from "../../../input-validation";
+import { validDate, validTime, text, plate, inputErrorResponse } from "../../../input-validation";
 import { checkRateLimit, authenticatedRateLimitIdentity } from "../../../rate-limit";
 import { getHealthyDb, logSlowOperation, safeErrorResponse } from "../../../../db";
 import { checkBookingDuplicates } from "../../../booking-duplicates";
 import { requireRole } from "../../../authz";
+import { and, desc, sql } from "drizzle-orm";
+import { bookings } from "../../../../db/schema";
 
 export async function GET(request: Request) {
   const startedAt = Date.now();
@@ -12,6 +14,12 @@ export async function GET(request: Request) {
     const limited = await checkRateLimit("duplicate-user", authenticatedRateLimitIdentity(auth.user), { route: "GET /api/bookings/duplicate-check", requestId: crypto.randomUUID() });
     if ("response" in limited) return limited.response;
     const params = new URL(request.url).searchParams;
+    if (params.get("lookup")==="vehicle") {
+      const plateNo=plate(params.get("plate"));
+      const db=await getHealthyDb();
+      const [vehicle]=await db.select({plate:bookings.plate,customer:bookings.customer,phone:bookings.phone,vehicle:bookings.vehicle,manufactureYear:bookings.manufactureYear,bookingDate:bookings.bookingDate}).from(bookings).where(and(sql`regexp_replace(upper(${bookings.plate}), '\\s+', '', 'g') = ${plateNo}`,sql`${bookings.status} not in ('Цуцлагдсан','cancelled')`)).orderBy(desc(bookings.id)).limit(1);
+      return Response.json({vehicle:vehicle??null},{headers:{"Cache-Control":"no-store"}});
+    }
     if (params.get("bookingDate")) validDate(params.get("bookingDate"));
     if (params.get("bookingTime")) validTime(params.get("bookingTime"));
     text(params.get("phone") || "", 40, "Утас");
