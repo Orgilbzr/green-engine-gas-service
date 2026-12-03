@@ -1003,32 +1003,7 @@ export default function Home() {
           <MultiServicePanel key={pendingPreorderId ? `preorder-${pendingPreorderId}` : "new"} mode="quote" initialBooking={form} onCreated={bookingNo=>{setForm(emptyForm());setNotice(`${bookingNo} амжилттай бүртгэгдлээ.`);setView("dashboard");void reload();}} legacy={
           <section className="form-layout">
             <form className="booking-form" onSubmit={submit}>
-              <Form n="1" title="Харилцагчийн мэдээлэл">
-                <div className="fields two">
-                  <Field label="Овог, нэр *">
-                    <input
-                      required
-                      value={form.customer}
-                      onChange={(e) =>
-                        setForm({ ...form, customer: e.target.value })
-                      }
-                    />
-                  </Field>
-                  <Field label="Утасны дугаар *">
-                    <input
-                      required
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      value={form.phone}
-                      onChange={(e) =>
-                        setForm({ ...form, phone: e.target.value })
-                      }
-                    />
-                  </Field>
-                </div>
-              </Form>
-              <Form n="2" title="Автомашины мэдээлэл">
+              <Form n="1" title="Автомашины мэдээлэл">
                 <div className="fields two">
                   <Field label="Улсын дугаар *">
                     <input
@@ -1058,6 +1033,31 @@ export default function Home() {
                 {duplicateCheck?.phoneMatch && <DuplicateNotice>⚠ {"Энэ утасны дугаараар өмнө бүртгэл байна."}<small>{duplicateCheck.phoneMatch.customer} · {duplicateCheck.phoneMatch.plate || "Улсын дугааргүй"} · Сүүлд {duplicateCheck.phoneMatch.latestBookingDate}</small></DuplicateNotice>}
                 {duplicateCheck?.plateHistory && !duplicateCheck.exactDuplicate && <DuplicateNotice>⚠ {duplicateCheck.activeBooking ? "Энэ автомашинд идэвхтэй захиалга байна." : "Энэ автомашин өмнө бүртгэгдсэн байна."}<small>{duplicateCheck.activeBooking ? `${duplicateCheck.activeBooking.bookingNo} · ${duplicateCheck.activeBooking.branch} · ${duplicateCheck.activeBooking.bookingDate} · ${duplicateCheck.activeBooking.bookingTime}` : `${duplicateCheck.plateHistory.vehicle} · ${duplicateCheck.plateHistory.manufactureYear || "Он тодорхойгүй"} · ${duplicateCheck.plateHistory.bookingNo}`}</small></DuplicateNotice>}
                 {duplicateCheck?.exactDuplicate && <DuplicateNotice error>⚠ Энэ автомашин тухайн өдөр, цагт аль хэдийн бүртгэгдсэн байна.</DuplicateNotice>}
+              </Form>
+              <Form n="2" title="Харилцагчийн мэдээлэл">
+                <div className="fields two">
+                  <Field label="Овог, нэр *">
+                    <input
+                      required
+                      value={form.customer}
+                      onChange={(e) =>
+                        setForm({ ...form, customer: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Утасны дугаар *">
+                    <input
+                      required
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      value={form.phone}
+                      onChange={(e) =>
+                        setForm({ ...form, phone: e.target.value })
+                      }
+                    />
+                  </Field>
+                </div>
               </Form>
               <Form n="3" title="Салбар ба хуваарь">
                 <div className="fields three">
