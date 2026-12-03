@@ -15,12 +15,17 @@ export function quoteBookingServices(selection, catalog, advance=0) {
     if(matches.length!==1||matches[0].active!==true) throw new Error("INACTIVE_SERVICE");
     const p=matches[0];
     if(typeof p.name!=="string"||p.name.trim().length===0||p.name.trim().length>200||!Number.isSafeInteger(p.price)||p.price<=0||p.price>maxMoney) throw new Error("INVALID_CATALOG");
-    totalPrice+=p.price;
+    const discountPercent=item.discountPercent===undefined?0:item.discountPercent;
+    if(!Number.isSafeInteger(discountPercent)||discountPercent<0||discountPercent>99) throw new Error("INVALID_DISCOUNT");
+    const discountAmount=Math.round(p.price*discountPercent/100);
+    const priceSnapshot=p.price-discountAmount;
+    if(priceSnapshot<=0)throw new Error("INVALID_DISCOUNT");
+    totalPrice+=priceSnapshot;
     if(totalPrice>maxMoney) throw new Error("PRICE_OVERFLOW");
-    return {serviceKind:p.kind,catalogId:p.kind==="lpg"?null:p.id,legacyProductId:p.kind==="lpg"?p.id:null,nameSnapshot:p.name.trim(),priceSnapshot:p.price};
+    return {serviceKind:p.kind,catalogId:p.kind==="lpg"?null:p.id,legacyProductId:p.kind==="lpg"?p.id:null,nameSnapshot:p.name.trim(),listPriceSnapshot:p.price,discountPercent,priceSnapshot};
   });
   if(!Number.isSafeInteger(advance)||advance<0||advance>totalPrice) throw new Error("INVALID_ADVANCE");
-  return {lines,totalPrice,advance,balance:totalPrice-advance};
+  return {lines,totalPrice,advance,balance:totalPrice-advance,grossPrice:lines.reduce((n,l)=>n+l.listPriceSnapshot,0),discountAmount:lines.reduce((n,l)=>n+l.listPriceSnapshot-l.priceSnapshot,0)};
 }
 
 export function validateServiceDetails(kind, input) {
