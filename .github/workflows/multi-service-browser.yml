@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   chromium:
-    if: github.head_ref == 'feature/multi-service-booking'
+    if: github.head_ref == 'feature/multi-service-booking' || github.head_ref == 'feature/service-simplification-discounts'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -62,6 +62,7 @@ jobs:
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "drizzle/$n.sql"
           done
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/drafts/multi-service-booking.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/drafts/service-discounts.sql
           node --input-type=module <<'JS'
           import {pbkdf2Sync,randomBytes} from 'node:crypto';
           import postgres from 'postgres';
