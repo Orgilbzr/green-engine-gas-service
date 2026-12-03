@@ -19,7 +19,7 @@ const marker=sql`coalesce((to_jsonb(${bookings})->>'is_multi_service')::boolean,
 const active=sql`${bookings.status} not in ('Цуцлагдсан','cancelled')`;
 const allKinds=["lpg","oil","egr"] as const;
 const steps:Record<ServiceKind,readonly string[]>={lpg:["programming","installation","handover"],oil:["oil_change","inspection"],egr:["disassembly","cleaning","reassembly","inspection"]};
-const domainErrors=new Set(["SERVICE_SELECTION","INVALID_CATALOG","INVALID_SERVICE","DUPLICATE_SERVICE","INACTIVE_SERVICE","PRICE_OVERFLOW","INVALID_ADVANCE","INVALID_DETAILS","UNKNOWN_DETAIL","INVALID_ODOMETER","INVALID_LITERS","INVALID_OPTIONS","INVALID_DATE","INVALID_TEXT","INVALID_NEXT_SERVICE"]);
+const domainErrors=new Set(["SERVICE_SELECTION","INVALID_CATALOG","INVALID_SERVICE","DUPLICATE_SERVICE","INACTIVE_SERVICE","PRICE_OVERFLOW","INVALID_ADVANCE","INVALID_DISCOUNT","INVALID_DETAILS","UNKNOWN_DETAIL","INVALID_ODOMETER","INVALID_LITERS","INVALID_OPTIONS","INVALID_DATE","INVALID_TEXT","INVALID_NEXT_SERVICE"]);
 class Conflict extends Error {}
 type Db=Awaited<ReturnType<typeof getHealthyDb>>;
 type Tx=Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -32,21 +32,10 @@ function detailsFor(raw:unknown,kind:ServiceKind) {
 }
 function orderForRole(header:Header,lines:Line[],mechanic:boolean){
   const core={id:header.id,bookingNo:header.bookingNo,customer:header.customer,phone:header.phone,plate:header.plate,vehicle:header.vehicle,manufactureYear:header.manufactureYear,branch:header.branch,date:header.bookingDate,time:header.bookingTime,status:header.status};
-  if(mechanic)return {...core,advancePaid:header.advance>0,balancePaid:nextBalance(header)===0,lines:lines.map(({priceSnapshot:_price,...line})=>line)};
+  if(mechanic)return {...core,advancePaid:header.advance>0,balancePaid:nextBalance(header)===0,lines:lines.map(({priceSnapshot:_price,listPriceSnapshot:_listPrice,discountPercent:_discount,...line})=>line)};
   return {...core,totalPrice:header.totalPrice,advance:header.advance,finalPaid:header.finalPaid,balance:nextBalance(header),lines};
 }
 async function permitHeaderWrite(tx:Tx){await tx.execute(sql`select set_config('app.multi_service_write','1',true)`);}
-async function checkCapacity(tx:Tx,branch:string,date:string,kinds:readonly ServiceKind[],excludeId?:number){
-  // Serialize all maintenance capacity claims for the same branch/day/type.
-  for(const kind of [...kinds].sort()){
-    if(kind==="lpg")continue;
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${"multi-service:"+branch+":"+date+":"+kind},0))`);
-    const [config]=await tx.select().from(serviceBranchCapacity).where(and(eq(serviceBranchCapacity.branch,branch),eq(serviceBranchCapacity.serviceKind,kind))).for("share");
-    if(!config||config.dailyLimit===0)throw new Conflict("Тухайн салбарын үйлчилгээний хүчин чадал тохируулаагүй эсвэл хаалттай байна.");
-    const [count]=await tx.select({n:sql<number>`count(*)::integer`}).from(bookingServices).innerJoin(bookings,eq(bookings.id,bookingServices.bookingId)).where(and(eq(bookingServices.serviceKind,kind),eq(bookings.branch,branch),eq(bookings.bookingDate,date),active,excludeId===undefined?undefined:sql`${bookings.id} <> ${excludeId}`));
-    if(Number(count.n)>=config.dailyLimit)throw new Conflict("Тухайн үйлчилгээний өдрийн орон тоо дүүрсэн байна.");
-  }
-}
 async function lockOrder(tx:Tx,id:number){
   const [header]=await tx.select().from(bookings).where(and(eq(bookings.id,id),marker)).for("update");
   if(!header)return null;
@@ -95,10 +84,10 @@ export async function GET(request:Request){
       const count=Number(totalRows.count);
       if(exporting){
         if(count>50000)return response({error:"50,000-аас олон захиалга байна. Огноогоо нарийсгана уу."},413);
-        const rows=await tx.select({bookingNo:bookings.bookingNo,date:bookings.bookingDate,branch:bookings.branch,kind:bookingServices.serviceKind,name:bookingServices.nameSnapshot,price:bookingServices.priceSnapshot,sale:sql<number>`case when ${active} then ${bookingServices.priceSnapshot} else 0 end`,status:bookings.status}).from(bookingServices).innerJoin(bookings,eq(bookingServices.bookingId,bookings.id)).where(where).orderBy(desc(bookings.bookingDate),desc(bookings.id),asc(bookingServices.id));
+        const rows=await tx.select({bookingNo:bookings.bookingNo,date:bookings.bookingDate,branch:bookings.branch,kind:bookingServices.serviceKind,name:bookingServices.nameSnapshot,gross:sql<number>`coalesce(${bookingServices.listPriceSnapshot},${bookingServices.priceSnapshot})`,discountPercent:bookingServices.discountPercent,price:bookingServices.priceSnapshot,sale:sql<number>`case when ${active} then ${bookingServices.priceSnapshot} else 0 end`,status:bookings.status}).from(bookingServices).innerJoin(bookings,eq(bookingServices.bookingId,bookings.id)).where(where).orderBy(desc(bookings.bookingDate),desc(bookings.id),asc(bookingServices.id));
         const names={lpg:"LPG",oil:"Тос, масло солих",egr:"EGR цэвэрлэгээ"};
         const escape=(value:unknown)=>{let str=String(value??"");if(/^[\s]*[=+@-]/.test(str))str="'"+str;return '"'+str.replaceAll('"','""')+'"';};
-        const records=[["Захиалга","Өдөр","Салбар","Үйлчилгээ","Нэр","Үйлчилгээний үнэ","Борлуулалт","Төлөв"],...rows.map(r=>[r.bookingNo,r.date,r.branch,names[r.kind],r.name,r.price,r.sale,r.status])];
+        const records=[["Захиалга","Өдөр","Салбар","Үйлчилгээ","Нэр","Үндсэн үнэ","Хямдрал %","Хямдралын дүн","Эцсийн үнэ","Борлуулалт","Төлөв"],...rows.map(r=>[r.bookingNo,r.date,r.branch,names[r.kind],r.name,r.gross,r.discountPercent,Number(r.gross)-r.price,r.price,r.sale,r.status])];
         return new Response("\ufeff"+records.map(r=>r.map(escape).join(",")).join("\r\n"),{headers:{"Cache-Control":"no-store","Content-Type":"text/csv;charset=utf-8","Content-Disposition":'attachment; filename="service-sales.csv"'}});
       }
       const rows=await tx.select().from(bookings).where(where).orderBy(desc(bookings.bookingDate),desc(bookings.bookingTime),desc(bookings.id)).limit(200).offset((page-1)*200);
@@ -159,7 +148,6 @@ export async function POST(request:Request){
         const details=quote.lines.map(l=>detailsFor((rawDetails as Record<string,unknown>)[l.serviceKind],l.serviceKind));
         const duplicate=duplicateResponse(await checkBookingDuplicates(tx,{phone:phoneNo,plate:plateNo,bookingDate:date,bookingTime:time}),body.duplicateOverride===true);
         if(duplicate)throw Object.assign(new Conflict("Давхардсан захиалга"),{duplicateStatus:duplicate.status,duplicateBody:duplicate.body});
-        await checkCapacity(tx,branch,date,kinds);
         let capacitySlot:number|null=null;
         if(kinds.includes("lpg")){
           capacitySlot=await findAvailableCapacitySlot(tx,branch,date);
@@ -169,7 +157,7 @@ export async function POST(request:Request){
         await permitHeaderWrite(tx);
         await tx.execute(sql`update public.bookings set is_multi_service=true where id=${header.id}`);
         const lines=await tx.insert(bookingServices).values(quote.lines.map((l,i)=>({...l,bookingId:header.id,details:details[i]}))).returning();
-        await writeAuditLog({db:tx,actor:auth.user,action:"multi_service.created",entityType:"booking",entityId:header.id,entityRef:header.bookingNo,details:{plate:header.plate,branch,date,time,kinds,totalPrice:quote.totalPrice}});
+        await writeAuditLog({db:tx,actor:auth.user,action:"multi_service.created",entityType:"booking",entityId:header.id,entityRef:header.bookingNo,details:{plate:header.plate,branch,date,time,kinds,totalPrice:quote.totalPrice,grossPrice:quote.grossPrice,discountAmount:quote.discountAmount,discounts:quote.lines.map(l=>({kind:l.serviceKind,listPrice:l.listPriceSnapshot,percent:l.discountPercent,net:l.priceSnapshot}))}});
         return response({order:orderForRole(header,lines,false)},201);
       });
     }
@@ -239,7 +227,6 @@ export async function POST(request:Request){
         const branch=enumValue(body.branch,BRANCHES,"Салбар"),date=validDate(body.date),time=validTime(body.time);
         const dup=duplicateResponse(await checkBookingDuplicates(tx,{plate:header.plate,bookingDate:date,bookingTime:time,excludeId:id}),body.duplicateOverride===true);
         if(dup)throw Object.assign(new Conflict("Давхардсан захиалга"),{duplicateStatus:dup.status,duplicateBody:dup.body});
-        await checkCapacity(tx,branch,date,lines.map(l=>l.serviceKind),id);
         let capacitySlot=header.capacitySlot;
         if(lines.some(l=>l.serviceKind==="lpg")&&(branch!==header.branch||date!==header.bookingDate||capacitySlot===null)){
           capacitySlot=await findAvailableCapacitySlot(tx,branch,date);

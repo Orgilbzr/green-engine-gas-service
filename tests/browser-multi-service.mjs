@@ -72,7 +72,8 @@ async function newOrder(p,plate,selection,advance=0,time="09:00",status=201){
     await f.getByLabel("EGR клапан",{exact:true}).check();
   }
   await f.getByLabel("Урьдчилгаа",{exact:true}).fill(String(advance));
-  const total=(selection.includes("oil")?150000:0)+(selection.includes("egr")?200000:0)+(selection.includes("lpg")?5000000:0);
+  let total=(selection.includes("oil")?150000:0)+(selection.includes("egr")?200000:0)+(selection.includes("lpg")?5000000:0);
+  if(selection.length===1&&selection[0]==="egr"){await f.getByLabel("Хямдрал тооцох — EGR цэвэрлэгээ",{exact:true}).check();await f.getByLabel("Хямдралын хувь (%) — EGR цэвэрлэгээ",{exact:true}).fill("10");total-=20000;assert.equal(await f.getByLabel("Хямдралын дүн",{exact:true}).inputValue(),money(20000));}
   assert.equal(await f.getByLabel("Нийт үнэ",{exact:true}).inputValue(),money(total));
   assert.equal(await f.getByLabel("Үлдэгдэл",{exact:true}).inputValue(),money(total-advance));
   if(selection.length===3)await p.screenshot({path:out+"/mixed-form.png",fullPage:true});
@@ -87,11 +88,11 @@ async function openCard(p,plate){
   return card;
 }
 try{
-  await check("1. Admin login, create catalog and configure capacity through browser",async()=>{
+  await check("1. Admin login, create catalog without capacity settings through browser",async()=>{
     await login(page,"admin");
     await nav(page,"Эрхийн тохиргоо");
-    const cat=panel(page,"Үйлчилгээний каталог"),cap=panel(page,"Үйлчилгээний хүчин чадал");
-    await visible(cat);await visible(cap);
+    const cat=panel(page,"Үйлчилгээний каталог");
+    await visible(cat);assert.equal(await panel(page,"Үйлчилгээний хүчин чадал").count(),0);
     for(const [kind,name,price,duration] of [["oil","Oil fixture",150000,30],["egr","EGR fixture",200000,60]]){
       await selectNamed(cat,"Үйлчилгээний төрөл").selectOption(kind);
       await cat.getByLabel("Үйлчилгээний нэр",{exact:true}).fill(name);
@@ -101,20 +102,32 @@ try{
       const data=await post(page,"/api/multi-service","save_catalog",()=>button(cat,"Нэмэх").click(),201);
       if(kind==="oil")oilId=data.service.id;else egrId=data.service.id;
       await visible(cat.getByText(name,{exact:true}));
-      await selectNamed(cap,"Үйлчилгээ").selectOption(kind);
-      await cap.getByLabel(/Өдрийн орон тоо/).fill("2");
-      await post(page,"/api/multi-service/orders","capacity",()=>button(cap,"Хадгалах").click());
-      await visible(cap.getByLabel("Өдрийн орон тоо (одоогийн: 2)",{exact:true}));
     }
     await page.screenshot({path:out+"/admin-catalog.png",fullPage:true});
   });
-  await check("2. Operator creates oil, EGR, mixed orders; capacity and duplicate rejection",async()=>{
+  await check("2. Operator creates oil, EGR, mixed orders; discount and duplicate rejection",async()=>{
     await context.clearCookies();await login(page,"operator");
+    await nav(page,"Шинэ захиалга");
+    await button(page,"Тос, EGR болон хосолсон үйлчилгээ").click();
+    const lookupForm=form(page);
+    assert.equal(await lookupForm.locator("input:not([type=hidden])").first().getAttribute("maxlength"),"20");
+    assert.equal(await lookupForm.locator("input:not([type=hidden])").first().evaluate(el=>el.closest("label")?.textContent?.trim()),"Улсын дугаар *");
+    await lookupForm.getByLabel("Улсын дугаар *",{exact:true}).fill("9199 уба");
+    await visible(lookupForm.getByText(/Өмнөх бүртгэл олдлоо/));
+    assert.equal(await lookupForm.getByLabel("Овог, нэр *",{exact:true}).inputValue(),"Legacy fixture");
+    assert.equal(await lookupForm.getByLabel("Утас *",{exact:true}).inputValue(),"99119999");
+    assert.equal(await lookupForm.getByLabel("Марк, загвар *",{exact:true}).inputValue(),"Legacy fixture");
+    assert.equal(await lookupForm.getByLabel("Үйлдвэрлэсэн он *",{exact:true}).inputValue(),"2020");
+    await lookupForm.getByLabel("Овог, нэр *",{exact:true}).fill("Manual edit");
+    await lookupForm.getByLabel("Улсын дугаар *",{exact:true}).fill("9198УБА");
+    await visible(lookupForm.getByText(/Өмнөх бүртгэл олдсонгүй/));
+    assert.equal(await lookupForm.getByLabel("Овог, нэр *",{exact:true}).inputValue(),"Manual edit");
+    assert.equal(await lookupForm.getByLabel("Утас *",{exact:true}).inputValue(),"");
+    await nav(page,"Хяналтын самбар");
     oilOrder=await newOrder(page,"9101УБА",["oil"],0,"09:00");
     egrOrder=await newOrder(page,"9102УБА",["egr"],0,"10:00");
     mixedOrder=await newOrder(page,"9103УБА",["lpg","oil","egr"],500000,"11:00");
     const duplicate=await newOrder(page,"9103УБА",["oil"],0,"11:00",409);assert.ok(duplicate.error);
-    const capacity=await newOrder(page,"9104УБА",["oil"],0,"12:00",409);assert.match(capacity.error,/орон тоо/);
     await nav(page,"Хяналтын самбар");await visible(dashboard(page));
     const stored=await db`select plate,capacity_slot,total_price,advance from bookings where is_multi_service order by plate`;
     assert.equal(stored.length,3);assert.equal(stored[0].capacity_slot,null);assert.equal(stored[2].capacity_slot,1);assert.equal(stored[2].total_price,5350000);

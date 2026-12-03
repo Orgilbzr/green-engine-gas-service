@@ -20,3 +20,8 @@ test("invalid calendar date",()=>assert.equal((()=>{try{validateServiceDetails("
 test("EGR details",()=>assert.equal((()=>validateServiceDetails("egr",{components:["valve","cooler"],note:" ok "}).note==="ok")(),true));
 test("foreign service details rejected",()=>assert.equal((()=>{try{validateServiceDetails("egr",{liters:4})}catch(e){return e.message==="UNKNOWN_DETAIL"}})(),true));
 test("invalid filter rejected",()=>assert.equal((()=>{try{validateServiceDetails("oil",{filters:["valve"]})}catch(e){return e.message==="INVALID_OPTIONS"}})(),true));
+
+test("discount is calculated from trusted gross price and rounded",()=>{const q=quoteBookingServices([{kind:"oil",id:1,discountPercent:10,price:1},{kind:"egr",id:2}],catalog,100000);assert.equal(q.grossPrice,350000);assert.equal(q.discountAmount,15000);assert.equal(q.totalPrice,335000);assert.equal(q.balance,235000);assert.equal(q.lines[0].listPriceSnapshot,150000);});
+test("invalid discount percentages rejected",()=>{for(const v of [-1,100,101,2.5,"10",null])assert.throws(()=>quoteBookingServices([{kind:"oil",id:1,discountPercent:v}],catalog),/INVALID_DISCOUNT/);});
+test("advance validated against discounted price",()=>assert.throws(()=>quoteBookingServices([{kind:"oil",id:1,discountPercent:10}],catalog,140000),/INVALID_ADVANCE/));
+test("undiscounted amount and metadata are preserved",()=>{const q=quoteBookingServices([{kind:"oil",id:1}],catalog);assert.equal(q.totalPrice,150000);assert.equal(q.discountAmount,0);assert.equal(q.lines[0].discountPercent,0);});

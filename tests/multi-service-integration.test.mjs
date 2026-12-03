@@ -48,6 +48,7 @@ test("CHECK 1 — migration retains legacy data, RLS and protected headers",asyn
   oldRow=(await expect(legacy,"bookings",{...fixture,productId:1,advance:1000000},201)).booking;
   const before=(await pg.query("select * from bookings where id=$1",[oldRow.id])).rows[0];
   await pg.exec(read("db/drafts/multi-service-booking.sql"));
+  await pg.exec(read("db/drafts/service-discounts.sql"));
   const row=(await pg.query("select * from bookings where id=$1",[oldRow.id])).rows[0];
   assert.equal(row.is_multi_service,false);delete row.is_multi_service;assert.deepEqual(row,before);
   const perms=(await pg.query("select relname,relrowsecurity,has_table_privilege('anon',oid,'SELECT') as anon,has_table_privilege('authenticated',oid,'SELECT') as authenticated,has_table_privilege('service_role',oid,'SELECT') as service_role from pg_class where relname in ('booking_services','service_catalog','service_branch_capacity')")).rows;
@@ -65,8 +66,6 @@ test("CHECK 2 — catalog, server price and access control",async()=>{
   role="admin";
   oilId=(await expect(catalog,"multi-service",{action:"save_catalog",kind:"oil",name:"Oil fixture",price:150000,durationMinutes:30,active:true},201)).service.id;
   egrId=(await expect(catalog,"multi-service",{action:"save_catalog",kind:"egr",name:"EGR fixture",price:200000,durationMinutes:60,active:true},201)).service.id;
-  await post({action:"capacity",kind:"oil",branch:fixture.branch,dailyLimit:1});
-  await post({action:"capacity",kind:"egr",branch:fixture.branch,dailyLimit:1});
   role="operator";
   const quote=await expect(catalog,"multi-service",{action:"quote",selection:[{kind:"oil",id:oilId,price:1},{kind:"egr",id:egrId}],advance:100000},200);
   assert.equal(quote.totalPrice,350000);assert.equal(quote.balance,250000);
@@ -78,7 +77,6 @@ test("CHECK 3 — oil/EGR/mixed creation, duplicate, capacity, audit rollback",a
   role="operator";
   oilOrder=(await post({action:"create",...fixture,plate:"5678УБА",selection:[{kind:"oil",id:oilId}],details:{oil:{odometerKm:120000,liters:4.2,nextServiceKm:125000}}},201)).order;
   assert.equal(oilOrder.totalPrice,150000);assert.equal(oilOrder.lines.length,1);
-  await post({action:"create",...fixture,plate:"9999УБА",selection:[{kind:"oil",id:oilId}]},409);
   await post({action:"create",...fixture,plate:"5678УБА",selection:[{kind:"egr",id:egrId}]},409);
   egrOrder=(await post({action:"create",...fixture,plate:"7777УБА",selection:[{kind:"egr",id:egrId}]},201)).order;
   mixedOrder=(await post({action:"create",...fixture,date:"2026-12-11",plate:"8888УБА",advance:500000,selection:[{kind:"lpg",id:1},{kind:"oil",id:oilId},{kind:"egr",id:egrId}]},201)).order;
@@ -109,7 +107,7 @@ test("CHECK 4 — workflow, idempotent payment, role restrictions and cancel",as
   await post({action:"cancel",id:mixedOrder.id},409);
   role="mechanic";
   const view=await expect(orders,"multi-service/orders",undefined,200);
-  assert.ok(view.orders.every(o=>o.totalPrice===undefined&&o.balance===undefined&&o.lines.every(l=>l.priceSnapshot===undefined)));
+  assert.ok(view.orders.every(o=>o.totalPrice===undefined&&o.balance===undefined&&o.lines.every(l=>l.priceSnapshot===undefined&&l.listPriceSnapshot===undefined&&l.discountPercent===undefined)));
   await post({action:"step",id:mixedOrder.id,kind:"lpg",step:"installation",completed:true},403);
 });
 
@@ -161,4 +159,18 @@ test("RELEASE — all 205 rows reconcile beyond the 200-row page and export with
   assert.equal(report.productSummary.find(p=>p.productId===1).sales,5000000);
   const filtered=await database.execute(buildReportQuery({...filters,productId:"1"},1));
   assert.equal((filtered.rows??filtered)[0].report.totals.sales,5000000);
+});
+
+test("discounted walk-in with no branch capacity, payment, audit and report reconciliation",async()=>{
+  role="operator";
+  const order=(await post({action:"create",...fixture,date:"2026-12-22",plate:"9999УБА",advance:50000,selection:[{kind:"oil",id:oilId,discountPercent:10},{kind:"egr",id:egrId,discountPercent:20}]},201)).order;
+  assert.equal(order.totalPrice,295000);assert.equal(order.balance,245000);
+  assert.equal(order.lines[0].listPriceSnapshot,150000);assert.equal(order.lines[0].discountPercent,10);
+  assert.equal(order.lines[1].priceSnapshot,160000);
+  const second=(await post({action:"create",...fixture,date:"2026-12-22",time:"10:00",plate:"9998УБА",selection:[{kind:"oil",id:oilId}]},201)).order;
+  assert.equal(second.totalPrice,150000);
+  const report=await expect(orders,"multi-service/orders?from=2026-12-22&to=2026-12-22",undefined,200);
+  assert.equal(report.summary.sales,445000);assert.equal(report.summary.collected,50000);assert.equal(report.summary.balance,395000);
+  const csv=await orders.GET(request("multi-service/orders?from=2026-12-22&to=2026-12-22&format=csv"));const c=await csv.text();assert.match(c,/Хямдралын дүн/);assert.match(c,/"150000","10","15000","135000"/);
+  await assert.rejects(()=>pg.query("update booking_services set discount_percent=100 where booking_id=$1",[order.id]),e=>e.code==="23514");
 });

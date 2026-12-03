@@ -3,6 +3,7 @@
 import Image from "next/image";
 import NavigationDrawer from "./NavigationDrawer";
 import MultiServicePanel from "./MultiServicePanel";
+import {useVehicleAutofill} from "./use-vehicle-autofill";
 import MultiServiceOrdersPanel from "./MultiServiceOrdersPanel";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getSidebarCollapsed, getServerSidebarCollapsed, subscribeSidebarCollapsed, toggleSidebarCollapsed } from "./sidebar-state";
@@ -441,6 +442,7 @@ export default function Home() {
   }, []);
   const canEdit = me?.role === "admin" || me?.role === "operator",
     isMechanic = me?.role === "mechanic";
+  const vehicleLookup=useVehicleAutofill(form,setForm,view==="new"&&canEdit&&!pendingPreorderId);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const closeMobileMenu = useCallback(() => setMobileMenuOpen(false), []);
   const workspaceRef = useRef<HTMLElement>(null);
@@ -1001,7 +1003,38 @@ export default function Home() {
           <MultiServicePanel key={pendingPreorderId ? `preorder-${pendingPreorderId}` : "new"} mode="quote" initialBooking={form} onCreated={bookingNo=>{setForm(emptyForm());setNotice(`${bookingNo} амжилттай бүртгэгдлээ.`);setView("dashboard");void reload();}} legacy={
           <section className="form-layout">
             <form className="booking-form" onSubmit={submit}>
-              <Form n="1" title="Харилцагчийн мэдээлэл">
+              <Form n="1" title="Автомашины мэдээлэл">
+                <div className="fields two">
+                  <Field label="Улсын дугаар *">
+                    <input
+                      required
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      value={form.plate}
+                      onChange={(e) =>
+                        vehicleLookup.changePlate(e.target.value)
+                      }
+                    />
+                  </Field>
+                  <Field label="Марк, загвар *">
+                    <input
+                      required
+                      value={form.vehicle}
+                      onChange={(e) =>
+                        setForm({ ...form, vehicle: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <Field label="Үйлдвэрлэсэн он *">
+                    <input required maxLength={4} type="number" inputMode="numeric" min="1950" max={new Date().getFullYear() + 1} value={form.manufactureYear} onChange={(e) => setForm({ ...form, manufactureYear: e.target.value })} />
+                  </Field>
+                </div>
+                {vehicleLookup.message&&<p className="form-hint" role="status">{vehicleLookup.message}</p>}
+                {duplicateCheck?.phoneMatch && <DuplicateNotice>⚠ {"Энэ утасны дугаараар өмнө бүртгэл байна."}<small>{duplicateCheck.phoneMatch.customer} · {duplicateCheck.phoneMatch.plate || "Улсын дугааргүй"} · Сүүлд {duplicateCheck.phoneMatch.latestBookingDate}</small></DuplicateNotice>}
+                {duplicateCheck?.plateHistory && !duplicateCheck.exactDuplicate && <DuplicateNotice>⚠ {duplicateCheck.activeBooking ? "Энэ автомашинд идэвхтэй захиалга байна." : "Энэ автомашин өмнө бүртгэгдсэн байна."}<small>{duplicateCheck.activeBooking ? `${duplicateCheck.activeBooking.bookingNo} · ${duplicateCheck.activeBooking.branch} · ${duplicateCheck.activeBooking.bookingDate} · ${duplicateCheck.activeBooking.bookingTime}` : `${duplicateCheck.plateHistory.vehicle} · ${duplicateCheck.plateHistory.manufactureYear || "Он тодорхойгүй"} · ${duplicateCheck.plateHistory.bookingNo}`}</small></DuplicateNotice>}
+                {duplicateCheck?.exactDuplicate && <DuplicateNotice error>⚠ Энэ автомашин тухайн өдөр, цагт аль хэдийн бүртгэгдсэн байна.</DuplicateNotice>}
+              </Form>
+              <Form n="2" title="Харилцагчийн мэдээлэл">
                 <div className="fields two">
                   <Field label="Овог, нэр *">
                     <input
@@ -1025,36 +1058,6 @@ export default function Home() {
                     />
                   </Field>
                 </div>
-              </Form>
-              <Form n="2" title="Автомашины мэдээлэл">
-                <div className="fields two">
-                  <Field label="Улсын дугаар *">
-                    <input
-                      required
-                      autoCapitalize="characters"
-                      spellCheck={false}
-                      value={form.plate}
-                      onChange={(e) =>
-                        setForm({ ...form, plate: e.target.value.toUpperCase() })
-                      }
-                    />
-                  </Field>
-                  <Field label="Марк, загвар *">
-                    <input
-                      required
-                      value={form.vehicle}
-                      onChange={(e) =>
-                        setForm({ ...form, vehicle: e.target.value })
-                      }
-                    />
-                  </Field>
-                  <Field label="Үйлдвэрлэсэн он *">
-                    <input required maxLength={4} type="number" inputMode="numeric" min="1950" max={new Date().getFullYear() + 1} value={form.manufactureYear} onChange={(e) => setForm({ ...form, manufactureYear: e.target.value })} />
-                  </Field>
-                </div>
-                {duplicateCheck?.phoneMatch && <DuplicateNotice>⚠ {"Энэ утасны дугаараар өмнө бүртгэл байна."}<small>{duplicateCheck.phoneMatch.customer} · {duplicateCheck.phoneMatch.plate || "Улсын дугааргүй"} · Сүүлд {duplicateCheck.phoneMatch.latestBookingDate}</small></DuplicateNotice>}
-                {duplicateCheck?.plateHistory && !duplicateCheck.exactDuplicate && <DuplicateNotice>⚠ {duplicateCheck.activeBooking ? "Энэ автомашинд идэвхтэй захиалга байна." : "Энэ автомашин өмнө бүртгэгдсэн байна."}<small>{duplicateCheck.activeBooking ? `${duplicateCheck.activeBooking.bookingNo} · ${duplicateCheck.activeBooking.branch} · ${duplicateCheck.activeBooking.bookingDate} · ${duplicateCheck.activeBooking.bookingTime}` : `${duplicateCheck.plateHistory.vehicle} · ${duplicateCheck.plateHistory.manufactureYear || "Он тодорхойгүй"} · ${duplicateCheck.plateHistory.bookingNo}`}</small></DuplicateNotice>}
-                {duplicateCheck?.exactDuplicate && <DuplicateNotice error>⚠ Энэ автомашин тухайн өдөр, цагт аль хэдийн бүртгэгдсэн байна.</DuplicateNotice>}
               </Form>
               <Form n="3" title="Салбар ба хуваарь">
                 <div className="fields three">
@@ -1364,7 +1367,7 @@ export default function Home() {
             </div>
           </section>
         )}
-        {view === "users" && me?.role === "admin" && <><MultiServicePanel mode="admin" /><MultiServiceOrdersPanel mode="admin" /></>}
+        {view === "users" && me?.role === "admin" && <MultiServicePanel mode="admin" />}
         {view === "users" && (
           <section className="product-admin">
             <form className="panel product-form" onSubmit={saveProduct}>

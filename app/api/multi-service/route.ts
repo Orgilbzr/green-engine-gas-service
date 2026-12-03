@@ -13,7 +13,7 @@ const headers = {"Cache-Control":"no-store"};
 const reply = (body:unknown,status=200)=>Response.json(body,{status,headers});
 const enabled = ()=>process.env.MULTI_SERVICE_CATALOG_ENABLED === "true";
 const unavailable = ()=>reply({error:"Үйлчилгээний шинэ бүртгэл идэвхжээгүй байна."},404);
-const domainErrors = new Set(["SERVICE_SELECTION","INVALID_CATALOG","INVALID_SERVICE","DUPLICATE_SERVICE","INACTIVE_SERVICE","PRICE_OVERFLOW","INVALID_ADVANCE","INVALID_DETAILS","UNKNOWN_DETAIL","INVALID_ODOMETER","INVALID_LITERS","INVALID_OPTIONS","INVALID_DATE","INVALID_TEXT","INVALID_NEXT_SERVICE"]);
+const domainErrors = new Set(["SERVICE_SELECTION","INVALID_CATALOG","INVALID_SERVICE","DUPLICATE_SERVICE","INACTIVE_SERVICE","PRICE_OVERFLOW","INVALID_ADVANCE","INVALID_DISCOUNT","INVALID_DETAILS","UNKNOWN_DETAIL","INVALID_ODOMETER","INVALID_LITERS","INVALID_OPTIONS","INVALID_DATE","INVALID_TEXT","INVALID_NEXT_SERVICE"]);
 
 export async function GET() {
   if(!enabled()) return unavailable();
