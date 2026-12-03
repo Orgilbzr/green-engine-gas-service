@@ -2,7 +2,7 @@
 import {useEffect,useState,useRef,type FormEvent} from "react";
 import type {ServiceKind} from "./multi-service-domain.mjs";
 type Actor={id:number|null;name:string;role:string};
-type Line={id:number;serviceKind:ServiceKind;nameSnapshot:string;priceSnapshot?:number;workStatus:string;details:Record<string,unknown>;workSteps:Record<string,{at:string;by:Actor}>;completedAt:string|null};
+type Line={id:number;serviceKind:ServiceKind;nameSnapshot:string;priceSnapshot?:number;listPriceSnapshot?:number|null;discountPercent?:number;workStatus:string;details:Record<string,unknown>;workSteps:Record<string,{at:string;by:Actor}>;completedAt:string|null};
 type Order={id:number;bookingNo:string;customer:string;phone:string;plate:string;vehicle:string;branch:string;date:string;time:string;status:string;totalPrice?:number;advance?:number;finalPaid?:number;balance?:number;lines:Line[]};
 type Capacity={id:number;branch:string;serviceKind:"oil"|"egr";dailyLimit:number};
 type Summary={count:number;sales?:number;collected?:number;balance?:number;byKind:{kind:ServiceKind;count:number;pending:number;sales?:number}[]};
@@ -47,7 +47,7 @@ function OrderCard({order,canEdit,busy,run}:{order:Order;canEdit:boolean;busy:bo
     {expanded&&<div className="fields">
       <p>{order.phone}</p>
       {order.lines.map(line=><div className="multi-service-line" key={line.id}>
-        <b>{line.nameSnapshot}{line.priceSnapshot!==undefined?" · "+fmt(line.priceSnapshot):""}</b>
+        <b>{line.nameSnapshot}{line.priceSnapshot!==undefined?" · "+fmt(line.priceSnapshot):""}</b>{line.priceSnapshot!==undefined&&line.listPriceSnapshot!=null&&(line.discountPercent??0)>0&&<small>Үндсэн үнэ: {fmt(line.listPriceSnapshot)} · Хямдрал {line.discountPercent}% ({fmt(line.listPriceSnapshot-line.priceSnapshot)})</small>}
         {stages[line.serviceKind].map(([step,name])=><label className="multi-service-check" key={step}><input type="checkbox" disabled={!canEdit||busy||inactive} checked={!!line.workSteps[step]} onChange={e=>void run({action:"step",id:order.id,kind:line.serviceKind,step,completed:e.target.checked})}/>{name}{line.workSteps[step]&&<small>{line.workSteps[step].by.name} · {new Date(line.workSteps[step].at).toLocaleString("mn-MN",{timeZone:"Asia/Ulaanbaatar"})}</small>}</label>)}
         {line.details.odometerKm!==undefined&&<small>Гүйлт: {String(line.details.odometerKm)} км</small>}
         {line.details.nextServiceKm!==undefined&&<small>Дараагийн тос солих: {String(line.details.nextServiceKm)} км</small>}
