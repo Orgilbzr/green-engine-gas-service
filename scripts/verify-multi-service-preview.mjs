@@ -1,6 +1,6 @@
 // Preview-only test gate. This never uses DATABASE_URL or production data.
 import {spawnSync} from "node:child_process";
-if(process.env.VERCEL_GIT_COMMIT_REF==="feature/multi-service-booking"||process.env.RUN_MULTI_SERVICE_CHECKS==="true"){
+if(["feature/multi-service-booking","feature/service-simplification-discounts"].includes(process.env.VERCEL_GIT_COMMIT_REF)||process.env.RUN_MULTI_SERVICE_CHECKS==="true"){
   const groups=[
     ["1. Pricing and domain rules",["tests/multi-service-domain.test.mjs"]],
     ["2. Migration, access, lifecycle, accounting and UI contracts",["tests/multi-service-integration.test.mjs"]],
