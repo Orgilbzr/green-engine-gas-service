@@ -110,6 +110,8 @@ try{
     await nav(page,"Шинэ захиалга");
     await button(page,"Тос, EGR болон хосолсон үйлчилгээ").click();
     const lookupForm=form(page);
+    assert.equal(await lookupForm.locator("input:not([type=hidden])").first().getAttribute("maxlength"),"20");
+    assert.equal(await lookupForm.locator("input:not([type=hidden])").first().evaluate(el=>el.closest("label")?.textContent?.trim()),"Улсын дугаар *");
     await lookupForm.getByLabel("Улсын дугаар *",{exact:true}).fill("9199 уба");
     await visible(lookupForm.getByText(/Өмнөх бүртгэл олдлоо/));
     assert.equal(await lookupForm.getByLabel("Овог, нэр *",{exact:true}).inputValue(),"Legacy fixture");
