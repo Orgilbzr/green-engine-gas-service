@@ -1364,7 +1364,7 @@ export default function Home() {
             </div>
           </section>
         )}
-        {view === "users" && me?.role === "admin" && <><MultiServicePanel mode="admin" /><MultiServiceOrdersPanel mode="admin" /></>}
+        {view === "users" && me?.role === "admin" && <MultiServicePanel mode="admin" />}
         {view === "users" && (
           <section className="product-admin">
             <form className="panel product-form" onSubmit={saveProduct}>
