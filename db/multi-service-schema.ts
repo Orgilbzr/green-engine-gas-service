@@ -42,7 +42,7 @@ export const bookingServices = pgTable("booking_services", {
   check("booking_services_kind_check",sql`${t.serviceKind} in ('lpg','oil','egr')`),
   check("booking_services_name_check",sql`length(btrim(${t.nameSnapshot})) between 1 and 200`),
   check("booking_services_price_check",sql`${t.priceSnapshot} > 0`),
-  check("booking_services_discount_check",sql`${t.discountPercent} between 0 and 99 and ((${t.listPriceSnapshot} is null and ${t.discountPercent}=0) or (${t.listPriceSnapshot}>0 and ${t.priceSnapshot} = ${t.listPriceSnapshot} - round(${t.listPriceSnapshot}::numeric * ${t.discountPercent}/100)))`),
+  check("booking_services_discount_check",sql`${t.discountPercent} between 0 and 99 and ((${t.listPriceSnapshot} is null and ${t.discountPercent}=0) or (${t.listPriceSnapshot} is not null and ${t.listPriceSnapshot}>0 and ${t.priceSnapshot} = ${t.listPriceSnapshot} - round(${t.listPriceSnapshot}::numeric * ${t.discountPercent}/100)))`),
   check("booking_services_status_check",sql`${t.workStatus} in ('pending','in_progress','completed','cancelled')`),
   check("booking_services_details_check",sql`jsonb_typeof(${t.details}) = 'object'`),
   check("booking_services_actor_check",sql`${t.completedBy} is null or jsonb_typeof(${t.completedBy}) = 'object'`),
